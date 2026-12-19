@@ -10,8 +10,7 @@ test("desktop local files stay inside the selected workspace", () => {
   const root = path.join("C:\\", "Users", "Mill", "Documents", "AARTHA Mill");
   assert.equal(workspacePath(root, "mill.sqlite"), path.resolve(root, "mill.sqlite"));
   assert.throws(() => workspacePath(root, "../other.sqlite"), /Invalid/);
-  const winRoot = "C:\\Program Files\\AARTHA Mill\\resources\\app.asar\\local";
-  assert.equal(assetPath("app.js", path.win32), path.win32.join(winRoot, "app.js"));
+  assert.equal(assetPath("app.js", path.win32), path.win32.join(__dirname, "../local/app.js"));
 });
 
 test("fresh desktop workspace serves assets and only its one-time setup key", async (t) => {
