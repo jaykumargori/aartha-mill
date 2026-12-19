@@ -14,19 +14,19 @@ jobs:
     timeout-minutes: 8
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-      MILL_RELEASE_BASELINE: '9467f479b2718fe1215237bec6e2399bb5337caa'
+      MILL_RELEASE_BASELINE: ${{ vars.MILL_RELEASE_BASELINE }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with: { persist-credentials: false, fetch-depth: 0 }
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with: { node-version: 22 }
-      - uses: oven-sh/setup-bun@7bcad86b75fda6df56cf2f3d61f780e7b75df5c9 # v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with: { bun-version: latest }
       - run: node scripts/release.cjs
       - run: bun install
-      - run: npm test
+      - run: bun run test
       - run: node --test tests/updates.test.cjs
-      - run: npm run build
+      - run: bun run build
       - run: node cloud/check.mjs
   package:
     needs: check
@@ -35,27 +35,28 @@ jobs:
     strategy:
       matrix:
         include:
-          - { target: mac, runner: macos-15 }
-          - { target: windows, runner: windows-2025 }
+          - { target: mac, runner: macos-15, file: '*-arm64.dmg' }
+          - { target: windows, runner: windows-2025, file: '*.exe' }
     runs-on: ${{ matrix.runner }}
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      MILL_RELEASE_BASELINE: ${{ vars.MILL_RELEASE_BASELINE }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with: { persist-credentials: false, fetch-depth: 0 }
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with: { node-version: 22 }
-      - uses: oven-sh/setup-bun@7bcad86b75fda6df56cf2f3d61f780e7b75df5c9 # v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with: { bun-version: latest }
       - run: node scripts/release.cjs
       - run: bun install
-      - run: npm run build:${{ matrix.target }}
+      - run: bun run build:${{ matrix.target }}
       - run: node tests/verify.cjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: mill-bundle-${{ matrix.target }}
-          path: dist/${{ matrix.target == 'mac' && '*-arm64.dmg' || '*.exe' }}
+          path: dist/${{ matrix.file }}
           compression-level: 0
           retention-days: 1
           overwrite: true
