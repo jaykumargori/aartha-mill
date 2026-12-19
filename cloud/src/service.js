@@ -105,7 +105,8 @@ export async function handle(req, store, setup) {
       admin = u?.role === "Admin";
     if (action === "backup") {
       requireOk(u && c, "Sign in to download a company backup");
-      return new Response(JSON.stringify({ schema: "aartha-mill-backup", format: 1, company: c }, null, 2), { headers: { "Content-Type": "application/json", "Content-Disposition": "attachment; filename=aartha-mill-company.json", "Cache-Control": "no-store" } });
+      const backup = { schema: "aartha-mill-backup", format: 1, company: c };
+      return new Response(JSON.stringify(backup, null, 2), { headers: { "Content-Type": "application/json", "Content-Disposition": "attachment; filename=aartha-mill-company.json", "Cache-Control": "no-store", ...(cookie ? { "Set-Cookie": "mill=" + cookie + "; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800" } : {}) } });
     }
     if (action === "restore") {
       requireOk(admin && c, "Only the mill administrator can restore a company");

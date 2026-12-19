@@ -3,39 +3,40 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
-const { startMillServer, assetPath, workspacePath } = require("../local/desktop.cjs");
+const { openWorkspace, request, workspacePath } = require("../local/desktop.cjs");
 
-test("desktop local files stay inside the selected workspace", () => {
-  assert.equal(assetPath("app.js"), path.join(__dirname, "../local/app.js"));
-  const root = path.join("C:\\", "Users", "Mill", "Documents", "AARTHA Mill");
-  assert.equal(workspacePath(root, "mill.sqlite"), path.resolve(root, "mill.sqlite"));
-  assert.throws(() => workspacePath(root, "../other.sqlite"), /Invalid/);
-  assert.equal(assetPath("app.js", path.win32), path.win32.join(__dirname, "../local/app.js"));
+test("desktop workspace files stay inside the selected folder", () => {
+  const root = "C:\\Users\\Mill\\Documents\\AARTHA Mill";
+  assert.equal(workspacePath(root, "mill.sqlite", path.win32), root + "\\mill.sqlite");
+  assert.throws(() => workspacePath(root, "../other.sqlite", path.win32), /Invalid/);
 });
 
-test("fresh desktop workspace serves assets and only its one-time setup key", async (t) => {
+test("desktop registration, setup and login work without a localhost server", async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "mill-startup-"));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
-  const { url, close } = await startMillServer(root, true);
-  t.after(close);
-  for (const asset of ["app.js", "app.css"]) {
-    const response = await fetch(new URL("/" + asset, url));
-    assert.equal(response.status, 200, asset);
-    assert.deepEqual(Buffer.from(await response.arrayBuffer()), await fs.readFile(path.join(__dirname, "../local", asset)));
-  }
-  const workspace = await (await fetch(new URL("/api/workspace", url))).json();
-  assert.match(workspace.setupKey, /^[a-f0-9-]{36}$/);
-  const request = (body, cookie) => fetch(new URL("/api", url), {
-    method: "POST",
-    headers: { "X-Mill": "1", "Content-Type": "application/json", ...(cookie ? { cookie } : {}) },
-    body: JSON.stringify(body),
+  const workspace = openWorkspace(root);
+  t.after(() => workspace.close());
+  assert.equal(workspace.file, path.join(root, "mill.sqlite"));
+  const session = {};
+  const call = (message) => request(workspace, message, session);
+  assert.equal((await call({ action: "read" })).setup, true);
+  const setup = await call({ action: "setup", x: { key: workspace.setupKey, login: "owner", password: "example-password" } });
+  assert.equal(setup.error, undefined);
+  assert.equal(setup.user.role, "Owner");
+  const created = await call({ action: "post", k: "Clients", x: { name: "Test Mill", mode: "Local", login: "mill", password: "example-password" }, version: setup.version });
+  assert.equal(created.Clients[0].name, "Test Mill");
+  const login = await call({ action: "login", x: { login: "mill", password: "example-password" } });
+  assert.equal(login.user.login, "mill");
+  assert.equal(login.name, "Test Mill");
+  assert.equal(login.Clients, undefined);
+  const backup = await call({ action: "backup", version: login.version });
+  assert.equal(backup.company.name, "Test Mill");
+  assert.equal(backup.company.data.Sales.length, 0);
+  const otherRoot = await fs.mkdtemp(path.join(os.tmpdir(), "mill-other-"));
+  const other = openWorkspace(otherRoot);
+  t.after(async () => {
+    other.close();
+    await fs.rm(otherRoot, { recursive: true, force: true });
   });
-  const setup = await request({ action: "setup", x: { key: workspace.setupKey, login: "owner", password: "example-password" } });
-  const session = setup.headers.get("set-cookie").split(";")[0];
-  assert.equal((await setup.json()).error, undefined);
-  assert.equal((await (await fetch(new URL("/api/workspace", url))).json()).setupKey, null);
-  const logout = await request({ action: "logout" }, session);
-  assert.equal((await logout.json()).error, undefined);
-  const login = await request({ action: "login", x: { login: "owner", password: "example-password" } });
-  assert.equal((await login.json()).user.login, "owner");
+  assert.equal((await request(other, { action: "read" }, {})).setup, true);
 });

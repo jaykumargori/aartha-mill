@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { MILL_VERSION, RELEASES_URL, releaseNotes } from "./release";
+import { millRequest } from "./transport";
 
 const categories = [
   ["workspace", "▦", "Local workspace", "Storage, company isolation and installation status"],
@@ -22,7 +23,9 @@ export default function Settings({ d, send }) {
   async function backup() {
     setBusy(true);
     try {
-      const response = await fetch("/api", { method: "POST", headers: { "X-Mill": "1", "Content-Type": "application/json" }, body: JSON.stringify({ action: "backup", version: d.version }) });
+      const response = window.millDesktop
+        ? new Response(JSON.stringify(await window.millDesktop.backup(), null, 2))
+        : await fetch("/api/backup");
       if (!response.ok) throw Error("Backup could not be created");
       const url = URL.createObjectURL(await response.blob()), link = document.createElement("a");
       link.href = url; link.download = `AARTHA-Mill-${(d.name || "company").replace(/[^a-z0-9]+/gi, "-")}.aartha-mill.json`; link.click();
@@ -37,8 +40,7 @@ export default function Settings({ d, send }) {
     try {
       const backup = JSON.parse(await file.text());
       if (backup.schema !== "aartha-mill-backup" || backup.format !== 1 || !backup.company) throw Error("This is not an AARTHA Mill company backup.");
-      const response = await fetch("/api", { method: "POST", headers: { "X-Mill": "1", "Content-Type": "application/json" }, body: JSON.stringify({ action: "restore", x: backup, version: d.version }) });
-      const result = await response.json();
+      const result = await millRequest("restore", backup, "", d.version);
       if (result.error) throw Error(result.error);
       notify("Backup restored. Reopen the application to use the restored workspace.");
       setTimeout(() => location.reload(), 1200);

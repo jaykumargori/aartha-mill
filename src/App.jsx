@@ -2,6 +2,7 @@ import {Board,Workspace,Register,Drawer} from './Workspace';import {logo} from '
 import Settings from './Settings';
 import React, { useState, useEffect } from "react";
 import { modules, position, price, rate, weight, sum, round } from "./model";
+import { millRequest } from "./transport";
 const money = (n) =>
     "₹" + Number(n).toLocaleString("en-IN", { maximumFractionDigits: 2 }),
   today = () => new Date(Date.now() + 19800000).toISOString().slice(0, 16);
@@ -33,12 +34,7 @@ export default function App() {
     B(true);
     E("");
     try {
-      const r = await fetch("/api", {
-          method: "POST",
-          headers: { "X-Mill": "1", "Content-Type": "application/json" },
-          body: JSON.stringify({ action, k, x, version: d?.version }),
-        }),
-        v = await r.json();
+      const v = await millRequest(action, x, k, d?.version);
       if (v.error) throw Error(v.error);
       D(v);
       F(null);
@@ -60,9 +56,10 @@ export default function App() {
   }
   useEffect(() => {
     if (window.millDesktop) {
-      window.millDesktop.preview().then((selected) => {
-        setSetupKey(selected.setupKey || "");
+      window.millDesktop.folder().then((selected) => {
+        setFolder(selected || null);
       }).catch((e) => E(e.message));
+      window.millDesktop.setupCode().then(setSetupKey).catch((e) => E(e.message));
     }
     send("read");
   }, []);
