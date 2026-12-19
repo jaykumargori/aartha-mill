@@ -20,8 +20,10 @@ jobs:
         with: { persist-credentials: false, fetch-depth: 0 }
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with: { node-version: 22, cache: npm }
+      - uses: oven-sh/setup-bun@7bcad86b75fda6df56cf2f3d61f780e7b75df5c9 # v2
+        with: { bun-version: latest }
       - run: node scripts/release.cjs
-      - run: npm install
+      - run: bun install
       - run: npm test
       - run: node --test tests/updates.test.cjs
       - run: npm run build
@@ -44,8 +46,10 @@ jobs:
         with: { persist-credentials: false, fetch-depth: 0 }
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with: { node-version: 22, cache: npm }
+      - uses: oven-sh/setup-bun@7bcad86b75fda6df56cf2f3d61f780e7b75df5c9 # v2
+        with: { bun-version: latest }
       - run: node scripts/release.cjs
-      - run: npm install
+      - run: bun install
       - run: npm run build:${{ matrix.target }}
       - run: node tests/verify.cjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
