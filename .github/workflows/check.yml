@@ -63,6 +63,8 @@ jobs:
           if-no-files-found: error
   release:
     needs: package
+    env:
+      MILL_RELEASE_BASELINE: ${{ vars.MILL_RELEASE_BASELINE }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
