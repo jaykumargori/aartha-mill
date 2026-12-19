@@ -3,7 +3,7 @@ const fs = require("node:fs/promises"), path = require("node:path"), { randomUUI
 const { pathToFileURL } = require("node:url");
 
 const home = pathToFileURL(path.join(__dirname, "../../src/index.html")).href;
-let win, folder, workspace, updateLocked = false, writes = 0, releaseSession;
+let win, folder, workspace, updateLocked = false, writes = 0;
 const session = {};
 const { openWorkspace, request } = require("../../local/desktop.cjs");
 const external = (url) => {
@@ -25,11 +25,10 @@ if (!app.requestSingleInstanceLock()) app.quit();
 else app.whenReady().then(async () => {
   const config = path.join(app.getPath("userData"), "workspace-path.json");
   if (app.isPackaged) {
-    releaseSession = require("electron").session.fromPartition("persist:aartha-mill-releases");
-    const ok = await require("./updates.cjs").setup({ app, session: require("electron").session, dialog, shell, BrowserWindow, guarded, windowFor: () => win, workspace: () => folder?.dir, lock(value) { if (value && writes) throw Error("A save is in progress. Try again."); updateLocked = value; } }).catch((error) => { dialog.showErrorBox("Cannot verify update", error.message); app.quit(); return false; });
+    const ok = await require("./updates.cjs").setup({ app, session: require("electron").session.defaultSession, dialog, shell, BrowserWindow, guarded, windowFor: () => win, workspace: () => folder?.dir, lock(value) { if (value && writes) throw Error("A save is in progress. Try again."); updateLocked = value; } }).catch((error) => { dialog.showErrorBox("Cannot verify update", error.message); app.quit(); return false; });
     if (!ok) return;
   } else {
-    for (const action of ["check", "choose", "login", "logout", "backups", "install"]) guarded(`updates:${action}`, () => { throw Error("Updates are available in packaged desktop builds only."); });
+    for (const action of ["check", "choose", "backups", "install"]) guarded(`updates:${action}`, () => { throw Error("Updates are available in packaged desktop builds only."); });
   }
   async function openFolder(pick) {
     if (updateLocked) throw Error("Update in progress.");

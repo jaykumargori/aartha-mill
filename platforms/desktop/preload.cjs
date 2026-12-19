@@ -4,8 +4,6 @@ contextBridge.exposeInMainWorld("millDesktop", {
     onProgress: (fn) => ipcRenderer.on("updates:progress", (_event, message) => fn(message)),
     check: () => ipcRenderer.invoke("updates:check"),
     choose: () => ipcRenderer.invoke("updates:choose"),
-    login: () => ipcRenderer.invoke("updates:login"),
-    logout: () => ipcRenderer.invoke("updates:logout"),
     backups: () => ipcRenderer.invoke("updates:backups"),
     install: (version, active) => ipcRenderer.invoke("updates:install", version, active),
   },

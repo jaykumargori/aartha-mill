@@ -45,6 +45,20 @@ async function fixture(t) {
     active: { name: "mill.sqlite", hash: digest(data) },
   };
 }
+test("updates download anonymously from the public release repository without login UI", async () => {
+  const updates = await fs.readFile(
+    path.join(__dirname, "..", "platforms/desktop/updates.cjs"),
+    "utf8",
+  );
+  const preload = await fs.readFile(
+    path.join(__dirname, "..", "platforms/desktop/preload.cjs"),
+    "utf8",
+  );
+  assert.match(updates, /aartha-mill-releases/);
+  assert.match(updates, /credentials: "omit"/);
+  assert.doesNotMatch(updates, /updates:login|updates:logout|credentials: "include"|fromPartition\("persist:aartha/);
+  assert.doesNotMatch(preload, /updates:login|updates:logout|login: \(\)|logout: \(\)/);
+});
 test("semantic increments and rollback rejection", () => {
   assert.equal(next("1.4.9", "fix: display"), "1.4.10");
   assert.equal(next("1.4.9", "feat(ui): field"), "1.5.0");
@@ -108,19 +122,15 @@ for (const platformName of ["win32", "darwin"])
         publicKey,
         app: { getPath: () => root, getVersion: () => "1.4.0", quit() {} },
         session: {
-          fromPartition: () => ({
-            on() {},
-            setPermissionRequestHandler() {},
-            setPermissionCheckHandler() {},
-            fetch: async (url) => {
-              urls.push(url);
-              return new Response(
-                url.endsWith(".json")
-                  ? JSON.stringify({ payload, signature })
-                  : installer,
-              );
-            },
-          }),
+          fetch: async (url, init) => {
+            urls.push(url);
+            assert.equal(init.credentials, "omit");
+            return new Response(
+              url.endsWith(".json")
+                ? JSON.stringify({ payload, signature })
+                : installer,
+            );
+          },
         },
         dialog: {
           showMessageBox: async () => ({ response: confirm }),
@@ -144,7 +154,9 @@ for (const platformName of ["win32", "darwin"])
       assert.equal(await setup(opts), true);
       const offer = await ipc["updates:check"]();
       assert.equal(offer.version, manifest.version);
-      assert.equal(urls[0], "https://github.com/jaykumargori/aartha-mill/releases/latest/download/update.json");
+      assert.equal(ipc["updates:login"], undefined);
+      assert.equal(ipc["updates:logout"], undefined);
+      assert.equal(urls[0], "https://github.com/jaykumargori/aartha-mill-releases/releases/latest/download/update.json");
       assert.equal(await ipc["updates:install"](offer.version, active), false);
       assert.equal(opened, 0);
       confirm = 1;
@@ -174,7 +186,7 @@ for (const platformName of ["win32", "darwin"])
       }
       assert.equal(await ipc["updates:install"](offer.version, active), true);
       assert.equal(opened, 1);
-      assert.equal(urls.at(-1), `https://github.com/jaykumargori/aartha-mill/releases/download/mill-main-${"a".repeat(40)}/${offer.platform}`);
+      assert.equal(urls.at(-1), `https://github.com/jaykumargori/aartha-mill-releases/releases/download/mill-main-${"a".repeat(40)}/${offer.platform}`);
       assert.equal(
         digest(await fs.readFile(path.join(dir, active.name))),
         active.hash,
