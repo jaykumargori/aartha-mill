@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with: { persist-credentials: false, fetch-depth: 0 }
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with: { node-version: 22, cache: npm }
+        with: { node-version: 22 }
       - uses: oven-sh/setup-bun@7bcad86b75fda6df56cf2f3d61f780e7b75df5c9 # v2
         with: { bun-version: latest }
       - run: node scripts/release.cjs
@@ -45,7 +45,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with: { persist-credentials: false, fetch-depth: 0 }
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with: { node-version: 22, cache: npm }
+        with: { node-version: 22 }
       - uses: oven-sh/setup-bun@7bcad86b75fda6df56cf2f3d61f780e7b75df5c9 # v2
         with: { bun-version: latest }
       - run: node scripts/release.cjs
