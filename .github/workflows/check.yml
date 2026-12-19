@@ -132,7 +132,7 @@ jobs:
             exit 0
           fi
           if ! gh release view "$tag" --json isDraft --jq '.isDraft' | grep -qx false; then
-            gh release create "$tag" --latest --title "AARTHA Mill v$VERSION" \
+            gh release create "$tag" --target main --latest --title "AARTHA Mill v$VERSION" \
               --notes-file ../notes.md \
               AARTHA-Mill-* SHA256SUMS.txt update.json
           fi

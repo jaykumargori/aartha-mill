@@ -87,7 +87,7 @@ const columns={
  Purchase:'supplier:Supplier date:Date name:Material tons:Tonnes rate:Base₹/kg actual:Landed₹/kg total:Total status:Status',
  Quality:'name:Lot material:Material result:Result moisture:Moisture foreignMatter:Foreign_matter damaged:Damaged actor:Tester reviewer:Reviewer status:Stock_status',
  Mill:'name:Batch start:Started material:Grain kg:Input(kg) kgOut:Output(kg) waste:Waste(kg) total:Cost status:Status',
- Masters:'name:Name type:Category amount:Rate',
+ Masters:'name:Name type:Category amount:Rate_(₹)',
  Stock:'name:Item qty:Available base:Base₹/unit cost:Cost₹/unit valuation:Value',
  Vehicles:'name:Vehicle date:Date type:Category litres:Litres distance:Km note:Description amount:Expense',
  Employees:'name:Worker job:Role phone:Phone bank:Bank amount:Monthly_pay',
@@ -99,7 +99,7 @@ export function Register({page,data,rows,search,S,tools,details,lots}){
  const [sort,order]=useState(['',1]),[key,dir]=sort
  const val=(r,k)=>({balance:round(r.total-r.paid),valuation:r.cost*r.qty,status:page==='Purchase'?r.received?'Received':r.kg?'Part received':'Ordered':page==='Mill'&&!r.end?'Running':r.status,grants:r.role==='Admin'?'All modules':Object.values(r.rights||{}).filter(x=>x!=='None').length+' modules'}[k]??r[k])
  const list=key?[...rows].sort((a,b)=>dir*String(val(a,key)??'').localeCompare(String(val(b,key)??''),'en',{numeric:true})):rows
- const fmt=(r,k)=>{if(page==='Masters'&&r.type==='Raw'&&k==='amount')return 'From purchase';const n=val(r,k);if(n==null)return '—';if(k==='status')return <span className="pill">{n}</span>;if(k==='number'||k==='invoice')return '#'+n;if(k==='start')return n.replace('T',' ');if(['total','paid','balance','rate','actual','cost','base','valuation'].includes(k)||k==='amount'&&page!=='Masters')return cash(n);return typeof n==='number'?round(n):n}
+ const fmt=(r,k)=>{if(page==='Masters'&&k==='amount')return r.type==='Raw'?'From purchase':cash(val(r,k)||0);const n=val(r,k);if(n==null)return '—';if(k==='status')return <span className="pill">{n}</span>;if(k==='number'||k==='invoice')return '#'+n;if(k==='start')return n.replace('T',' ');if(['total','paid','balance','rate','actual','cost','base','valuation'].includes(k)||k==='amount'&&page!=='Masters')return cash(n);return typeof n==='number'?round(n):n}
  if(!columns[page])return null
  return <><div className="card panel strip"><span>Records <b>{data.length}</b></span>
  {page==='Sales'&&<>Total billed <b>{cash(sum(data,r=>r.total))}</b>Open balance <b>{cash(sum(data,r=>r.total-r.paid))}</b></>}
@@ -119,6 +119,6 @@ export function Drawer({f,close,company,children,submit,err,busy}){
  const save=!['View','Calculator','Batch price','Invoice','Directory record','Bank details','Deliver'].includes(f.action)
  return <dialog id="modalBackdrop" ref={ref} aria-labelledby="drawerTitle" onCancel={close} onClick={e=>{if(e.target===ref.current)close()}}><form className="modal" onSubmit={submit}>
  <header className="modal-head"><span className="drawer-icon">▤</span><div><h2 id="drawerTitle">{f.action==='View'?f.record.name||f.record.login:f.action}</h2><small>{company}</small></div><button type="button" className="modal-close" aria-label="Close" onClick={close}>×</button></header>
- <div className="modal-body"><div className="fields">{children}</div></div>
- <footer className="modal-foot"><span role="alert">{err}</span><button className="btn" type="button" onClick={close}>{save?'Cancel':'Close'}</button>{save&&<button className="btn primary" disabled={busy}>{busy?'Saving…':'Save · '+f.action}</button>}{f.action==='Deliver'&&<button className="btn primary" disabled={busy}>{busy?'Saving…':'Confirm gate-out'}</button>}</footer></form></dialog>
+ <div className="modal-body">{err&&<p className="form-error" role="alert">{err}</p>}<div className="fields">{children}</div></div>
+ <footer className="modal-foot"><div className="actions"><button className="btn" type="button" onClick={close}>{save?'Cancel':'Close'}</button>{save&&<button className={'btn '+(f.action==='Delete master'?'danger':'primary')} disabled={busy}>{busy?(f.action==='Delete master'?'Deleting…':'Saving…'):f.action==='Delete master'?'Delete master':'Save · '+f.action}</button>}{f.action==='Deliver'&&<button className="btn primary" disabled={busy}>{busy?'Saving…':'Confirm gate-out'}</button>}</div></footer></form></dialog>
 }

@@ -1,3 +1,14 @@
+.form-error {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid #f0c9c7;
+  border-radius: 10px;
+  background: #fff5f4;
+  color: #a13a3a;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.55;
+}
 /* Native modality handles tab containment, Escape and return to the opener. */
 html:has(#modalBackdrop[open]) {
   overflow: hidden;

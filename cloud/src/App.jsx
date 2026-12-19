@@ -255,6 +255,19 @@ export default function App() {
           )}
         </>
       );
+    if (a === "Delete master")
+      return (
+        <>
+          <p>
+            Delete <b>{f.name}</b> from <b>{f.type}</b> masters? This cannot be
+            undone.
+          </p>
+          <p>
+            Masters that still have stock, receipt lots or open purchase orders
+            cannot be deleted. Built-in production rates can only be updated.
+          </p>
+        </>
+      );
     if (a === "Directory record")
       return (
         <>
@@ -538,8 +551,8 @@ export default function App() {
               num(
                 "amount",
                 f.type === "Bag"
-                  ? "Price per empty bag ₹"
-                  : "Rate / default value",
+                  ? "Price per empty bag (₹)"
+                  : "Rate / default value (₹)",
               )
             )}
             {f.id && f.type === "Bag" && num("qty", "Add empty bags to stock")}
@@ -548,6 +561,18 @@ export default function App() {
       case "Purchase":
         return (
           <>
+            {!ms.some((m) => m.type === "Supplier") && (
+              <p>
+                No supplier is set up yet. Add a Supplier in Masters before
+                creating a purchase order.
+              </p>
+            )}
+            {!ms.some((m) => m.type === "Raw") && (
+              <p>
+                No raw material is set up yet. Add a Raw master in Masters
+                before creating a purchase order.
+              </p>
+            )}
             {select("supplier", "Supplier", opts("Supplier"))}
             {field("source", "Mandi / origin")}
             {select("item", "Material", opts("Raw"))}
@@ -558,10 +583,17 @@ export default function App() {
             {num("freight", "Delivery ₹")}
           </>
         );
-      case "Quality":
+      case "Quality": {
+        const testableLots = d.Lots.filter((lot) => lot.remaining > 0 && lot.status !== "Failed");
         return (
           <>
-            {select("lot", "Receipt lot", d.Lots.filter((lot) => lot.remaining > 0 && lot.status !== "Failed").map((lot) => [lot.id, `${lot.name} · ${ms.find((m) => m.id === lot.item)?.name} · ${lot.remaining} kg · ${lot.status}`]))}
+            {!testableLots.length && (
+              <p>
+                No receipt lots are available to test. Receive a purchase order
+                first, or check that existing lots still have stock.
+              </p>
+            )}
+            {select("lot", "Receipt lot", testableLots.map((lot) => [lot.id, `${lot.name} · ${ms.find((m) => m.id === lot.item)?.name} · ${lot.remaining} kg · ${lot.status}`]))}
             {select("result", "Test result", ["PASS", "DEVIATION", "FAIL"])}
             {num("moisture", "Moisture %")}
             {num("foreignMatter", "Foreign matter %")}
@@ -573,9 +605,16 @@ export default function App() {
             <p>PASS releases within moisture ≤12%, foreign matter ≤0.5% and damaged grain ≤2%. DEVIATION and FAIL remain unavailable to production.</p>
           </>
         );
+      }
       case "Mill":
         return (
           <>
+            {!ms.some((m) => m.type === "Raw") && (
+              <p>
+                No raw material is set up yet. Add a Raw master in Masters
+                before starting a batch.
+              </p>
+            )}
             {field("name", "Batch name")}
             {field("start", "Started", "datetime-local")}
             {select("item", "Raw stock", opts("Raw"))}
@@ -623,6 +662,18 @@ export default function App() {
       case "Sales":
         return (
           <>
+            {!opts("Product").some(([id]) => stock(id)?.qty > 0) && (
+              <p>
+                No packed product is in stock. Complete a batch in Mill before
+                creating a sales invoice.
+              </p>
+            )}
+            {!ms.some((m) => m.type === "Customer") && (
+              <p>
+                No customer is set up yet. Add a Customer in Masters before
+                creating a sales invoice.
+              </p>
+            )}
             {select("customer", "Customer", opts("Customer"))}
             <section>
               {f.lines.map((line, index) => (
@@ -650,6 +701,18 @@ export default function App() {
       case "Dispatch":
         return (
           <>
+            {!d.Sales.some((sale) => !d.Dispatch.some((dispatch) => dispatch.sale === sale.id)) && (
+              <p>
+                No undelivered sales invoice is ready for dispatch. Create a
+                Sales invoice first.
+              </p>
+            )}
+            {!ms.some((m) => m.type === "Vehicle") && (
+              <p>
+                No vehicle is set up yet. Add a Vehicle in Masters before
+                creating a dispatch.
+              </p>
+            )}
             {select("sale", "Invoice", d.Sales.filter((sale) => !d.Dispatch.some((dispatch) => dispatch.sale === sale.id)).map((sale) => [sale.id, `#${sale.number} · ${sale.customer} · ${money(sale.total)}`]))}
             {select("vehicle", "Vehicle", opts("Vehicle"))}
             {field("driver", "Driver")}
@@ -661,6 +724,12 @@ export default function App() {
       case "Vehicles":
         return (
           <>
+            {!ms.some((m) => m.type === "Vehicle") && (
+              <p>
+                No vehicle is set up yet. Add a Vehicle in Masters before
+                adding vehicle expenses.
+              </p>
+            )}
             {select("vehicle", "Vehicle", opts("Vehicle"))}
             {select("type", "Category", [
               "Diesel",
@@ -798,7 +867,12 @@ export default function App() {
                           })}
                         {write && (
                           <>
-                            {page === "Masters" && action("Update", r)}
+                            {page === "Masters" && (
+                              <>
+                                {action("Update", r)}
+                                {action("Delete master", r)}
+                              </>
+                            )}
                             {page === "Purchase" &&
                               !r.received &&
                               action("Receive", { ...r, receiveTons: round(r.tons - (r.kg || 0) / 1000) })}
@@ -839,7 +913,15 @@ export default function App() {
                             .map(([k, v]) => (
                               <span key={k}>
                                 {labels[k] || k[0].toUpperCase() + k.slice(1)}{" "}
-                                <b>{typeof v === "number" ? round(v) : v}</b>
+                                <b>
+                                  {typeof v === "number"
+                                    ? k === "amount"
+                                      ? page === "Masters" && r.type === "Raw"
+                                        ? "From purchase"
+                                        : money(v)
+                                      : round(v)
+                                    : v}
+                                </b>
                               </span>
                             ))}
                           {page === "Stock" && (
