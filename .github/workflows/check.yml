@@ -75,7 +75,7 @@ jobs:
       - name: Sign checksums and release notes
         id: manifest
         env:
-          UPDATE_KEY: ${{ secrets.AARTHA_MILL_UPDATE_SIGNING_KEY }}
+          UPDATE_KEY: ${{ secrets.AARTHA_MILL_UPDATE_KEY_V2 }}
         run: |
           mv packages/*-arm64.dmg packages/AARTHA-Mill-macOS-arm64.dmg
           mv packages/*.exe packages/AARTHA-Mill-Windows-x64.exe
