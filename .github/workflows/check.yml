@@ -14,7 +14,7 @@ jobs:
     timeout-minutes: 8
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-      MILL_RELEASE_BASELINE: 'ab12de3d6ec9183e0407e83b6d80078950091edf'
+      MILL_RELEASE_BASELINE: '9467f479b2718fe1215237bec6e2399bb5337caa'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with: { persist-credentials: false, fetch-depth: 0 }
