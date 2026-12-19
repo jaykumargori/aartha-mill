@@ -1,0 +1,9 @@
+node_modules/
+*.sqlite*
+.dev.vars
+.env*
+dist/
+.wrangler/
+.tanstack/
+node_modules/
+.playwright-cli/
