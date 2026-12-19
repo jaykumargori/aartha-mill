@@ -1,5 +1,8 @@
 set -eu
 for path in ../src/*; do
+  case "${path##*/}" in
+    index.html|mill.js|mill.css) continue ;;
+  esac
   cp -R "$path" src/
 done
 if [ -x ./node_modules/.bin/vite ]; then

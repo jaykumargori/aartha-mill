@@ -99,7 +99,7 @@ export function Register({page,data,rows,search,S,tools,details,lots}){
  const [sort,order]=useState(['',1]),[key,dir]=sort
  const val=(r,k)=>({balance:round(r.total-r.paid),valuation:r.cost*r.qty,status:page==='Purchase'?r.received?'Received':r.kg?'Part received':'Ordered':page==='Mill'&&!r.end?'Running':r.status,grants:r.role==='Admin'?'All modules':Object.values(r.rights||{}).filter(x=>x!=='None').length+' modules'}[k]??r[k])
  const list=key?[...rows].sort((a,b)=>dir*String(val(a,key)??'').localeCompare(String(val(b,key)??''),'en',{numeric:true})):rows
- const fmt=(r,k)=>{const n=val(r,k);if(n==null)return '—';if(k==='status')return <span className="pill">{n}</span>;if(k==='number'||k==='invoice')return '#'+n;if(k==='start')return n.replace('T',' ');if(['total','paid','balance','rate','actual','cost','base','valuation'].includes(k)||k==='amount'&&page!=='Masters')return cash(n);return typeof n==='number'?round(n):n}
+ const fmt=(r,k)=>{if(page==='Masters'&&r.type==='Raw'&&k==='amount')return 'From purchase';const n=val(r,k);if(n==null)return '—';if(k==='status')return <span className="pill">{n}</span>;if(k==='number'||k==='invoice')return '#'+n;if(k==='start')return n.replace('T',' ');if(['total','paid','balance','rate','actual','cost','base','valuation'].includes(k)||k==='amount'&&page!=='Masters')return cash(n);return typeof n==='number'?round(n):n}
  if(!columns[page])return null
  return <><div className="card panel strip"><span>Records <b>{data.length}</b></span>
  {page==='Sales'&&<>Total billed <b>{cash(sum(data,r=>r.total))}</b>Open balance <b>{cash(sum(data,r=>r.total-r.paid))}</b></>}

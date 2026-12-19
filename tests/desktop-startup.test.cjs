@@ -5,6 +5,20 @@ const os = require("node:os");
 const path = require("node:path");
 const { openWorkspace, request, workspacePath } = require("../local/desktop.cjs");
 
+test("desktop entry loads its bundled assets via relative file paths", async () => {
+  const root = path.join(__dirname, "..");
+  const html = await fs.readFile(path.join(root, "src/index.html"), "utf8");
+  assert.doesNotMatch(
+    html,
+    /(?:src|href)="\//,
+    "Desktop entry must not use root-absolute asset paths under file://",
+  );
+  for (const asset of ["mill.js", "mill.css"]) {
+    assert.match(html, new RegExp(`(?:\\./)?${asset.replace(".", "\\.")}`));
+    assert.ok((await fs.stat(path.join(root, "src", asset))).isFile());
+  }
+});
+
 test("desktop workspace files stay inside the selected folder", () => {
   const root = "C:\\Users\\Mill\\Documents\\AARTHA Mill";
   assert.equal(workspacePath(root, "mill.sqlite", path.win32), root + "\\mill.sqlite");

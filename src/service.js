@@ -1,4 +1,4 @@
-import { init, apply, modules } from "./model.js";
+import { init, apply, modules, removeLegacyBajra } from "./model.js";
 const uid = () => crypto.randomUUID();
 const requireOk = (test, message = "Access denied") => {
   if (!test) throw Error(message);
@@ -54,6 +54,8 @@ export async function handle(req, store, setup) {
     const { action, k, x = {}, version } = await req.json(),
       row = await store.read(),
       s = row ? JSON.parse(row.body) : { users: [], clients: [], sessions: [] };
+    for (const client of s.clients || [])
+      if (client.data) removeLegacyBajra(client.data);
     const token = req.headers
       .get("cookie")
       ?.match(/(?:^|; )mill=([\w-]+)/)?.[1];
@@ -226,7 +228,7 @@ export async function handle(req, store, setup) {
               : c.data[key];
       if (!can("Sales") && can("Dispatch"))
         result.Sales = c.data.Sales.map(({ id, number, customer, total, kg }) => ({ id, number, customer, total, kg }));
-      if (can("Quality")) result.Lots = c.data.Lots;
+      if (can("Quality") || can("Mill")) result.Lots = c.data.Lots;
       if (can("Sales") || can("Mill") || can("Purchase") || can("Vehicles") || can("Dispatch") || can("Quality"))
         result.Masters = c.data.Masters.filter(
           (m) =>

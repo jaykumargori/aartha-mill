@@ -20,23 +20,26 @@ export const products = [
   "Cattle Feed 49KG",
 ].map((x) => "KachchhDhara " + x);
 export const weight = (s) => Number(s.match(/(\d+)KG$/)?.[1]);
+const defaultMasters = [
+  { id: "0", type: "Raw", name: "Wheat", amount: 0 },
+  { id: "2", type: "Rate", name: "Electricity / kWh", amount: 8 },
+  { id: "3", type: "Rate", name: "Worker / hour", amount: 80 },
+  { id: "4", type: "Rate", name: "Default margin %", amount: 20 },
+  ...products.map((name, i) => ({
+    id: String(5 + i),
+    type: "Product",
+    name,
+    amount: 0,
+  })),
+  ...["05", "26", "30", "49"].map((size, i) => ({
+    id: String(10 + i),
+    type: "Bag",
+    name: size + "KG",
+    amount: 0,
+  })),
+];
 export const init = () => ({
-  Masters: [
-    ...[
-      "Raw|Wheat",
-      "Raw|Bajra",
-      "Rate|Electricity / kWh",
-      "Rate|Worker / hour",
-      "Rate|Default margin %",
-      ...products.map((x) => "Product|" + x),
-      ...["05", "26", "30", "49"].map((x) => "Bag|" + x + "KG"),
-    ].map((x, i) => ({
-      id: String(i),
-      type: x.split("|")[0],
-      name: x.split("|")[1],
-      amount: [0, 0, 8, 80, 20][i] || 0,
-    })),
-  ],
+  Masters: defaultMasters.map((master) => ({ ...master })),
   Stock: [],
   Purchase: [],
   Lots: [],
@@ -48,6 +51,20 @@ export const init = () => ({
   Employees: [],
   Expenses: [],
 });
+export function removeLegacyBajra(data) {
+  const master = data.Masters?.find(
+    (item) => item.id === "1" && item.type === "Raw" && item.name === "Bajra",
+  );
+  if (!master) return false;
+  const used =
+    data.Stock?.some((item) => item.id === "1") ||
+    data.Purchase?.some((item) => item.item === "1") ||
+    data.Lots?.some((item) => item.item === "1") ||
+    data.Mill?.some((item) => item.material === "Bajra");
+  if (used) return false;
+  data.Masters = data.Masters.filter((item) => item !== master);
+  return true;
+}
 export const round = (x) => Math.round((x + Number.EPSILON) * 100) / 100;
 export const sum = (a, f) => round(a.reduce((s, x) => s + f(x), 0));
 export const price = (cost, m) => round(cost / (1 - m / 100));
@@ -57,14 +74,14 @@ function check(ok, msg) {
 }
 export function apply(d, k, a, x, id, date) {
   const find = (key, i) => d[key].find((v) => v.id === i);
-  const n = (v, min = 0) => {
+  const n = (v, min = 0, message = "Check quantities and amounts") => {
     check(
       Number.isFinite(+v) && +v >= min && +v < 1e10,
-      "Check quantities and amounts",
+      message,
     );
     return +v;
   };
-  const pos = (v) => n(v, 0.001);
+  const pos = (v, message) => n(v, 0.001, message);
   const master = (i, t) => {
     const m = find("Masters", i);
     check(m?.type === t, "Select " + t);
@@ -75,12 +92,23 @@ export function apply(d, k, a, x, id, date) {
   const add = (v) => list.unshift({ ...v, id, date });
   d.Lots ||= [];
   d.Quality ||= [];
-  function consumeRaw(item, kg) {
-    const lots = d.Lots.filter((lot) => lot.item === item && lot.remaining > 0).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  function consumeRaw(item, kg, preferredLot) {
+    const lots = d.Lots.filter((lot) => lot.item === item && lot.remaining > 0).sort((a, b) => a.date.localeCompare(b.date));
     if (!lots.length) return [{ lot: null, name: "Legacy stock", kg, cost: find("Stock", item)?.cost || 0 }];
-    const consumed = [];
-    for (const lot of lots) {
+    if (preferredLot && preferredLot !== "auto") {
+      const lot = lots.find((item) => item.id === preferredLot);
+      check(lot, "Select a released raw lot with stock remaining");
+      check(lot.item === item, "Selected lot does not match the raw material");
       check(lot.status === "Released", `${lot.name} is on quality hold and cannot be used`);
+      check(lot.remaining >= kg, `${lot.name} has only ${lot.remaining} kg remaining`);
+      const consumed = [{ lot: lot.id, name: lot.name, kg, cost: lot.cost }];
+      lot.remaining = round(lot.remaining - kg);
+      return consumed;
+    }
+    const released = lots.filter((lot) => lot.status === "Released");
+    check(released.length, "Release raw stock in Quality before starting the batch.");
+    const consumed = [];
+    for (const lot of released) {
       const used = Math.min(lot.remaining, kg);
       if (used) {
         consumed.push({ lot: lot.id, name: lot.name, kg: used, cost: lot.cost });
@@ -115,8 +143,12 @@ export function apply(d, k, a, x, id, date) {
   }
   if (k === "Masters") {
     const { type, name } = x,
-      amount = n(x.amount);
+      amount = type === "Raw" || old?.type === "Raw" ? 0 : n(x.amount);
     if (old) {
+      if (old.type === "Raw" || type === "Raw") {
+        old.amount = 0;
+        return;
+      }
       check(old.id !== "4" || amount < 100, "Margin must be below 100%");
       old.amount = amount;
       if (old.type === "Bag" && n(x.qty)) {
@@ -201,15 +233,19 @@ export function apply(d, k, a, x, id, date) {
   } else if (k === "Mill") {
     if (a === "Complete") {
       check(old && !old.end, "Batch already closed");
-      const hours =
-        (Date.parse(x.end) - Date.parse(old.start)) / 36e5 - n(x.pause || 0);
-      pos(hours);
-      const lines = x.lines
+      const elapsed = (Date.parse(x.end) - Date.parse(old.start)) / 36e5,
+        pause = n(x.pause || 0, 0, "Idle hours must be zero or more");
+      check(
+        Number.isFinite(elapsed) && elapsed > pause,
+        "Finished must be later than Started plus idle hours",
+      );
+      const hours = elapsed - pause;
+      const lines = (x.lines || [])
         .filter((l) => +l.count !== 0)
         .map((l) => {
           const product = master(l.product, "Product"),
             bag = master(l.bag, "Bag"),
-            count = pos(l.count);
+            count = pos(l.count, "Filled bags must be greater than zero");
           check(
             weight(product.name) === weight(bag.name) &&
               Number.isInteger(count),
@@ -217,7 +253,9 @@ export function apply(d, k, a, x, id, date) {
           );
           const packed = weight(bag.name) * count;
           check(
-            !l.actual || pos(l.actual) === packed,
+            !l.actual ||
+              pos(l.actual, "Measured output must be greater than zero") ===
+                packed,
             "Measured kg must reconcile to full bags. Correct the bag count or weight before posting.",
           );
           return {
@@ -238,10 +276,11 @@ export function apply(d, k, a, x, id, date) {
         kg > 0 && kg <= old.kg,
         "Packed output must be positive and within input weight",
       );
-      const electricity = round(n(x.units) * old.power),
+      const units = n(x.units, 0, "Enter meter consumption in kWh"),
+        electricity = round(units * old.power),
         labour = round(hours * old.workers * old.wage),
-        diesel = n(x.diesel),
-        extra = n(x.extra),
+        diesel = n(x.diesel, 0, "Generator diesel must be zero or more"),
+        extra = n(x.extra, 0, "Other batch cost must be zero or more"),
         bulk = round(old.raw + electricity + labour + diesel + extra);
       for (const l of lines) {
         l.cost = bulk / kg + l.bags / l.kg;
@@ -249,10 +288,10 @@ export function apply(d, k, a, x, id, date) {
       }
       Object.assign(old, {
         end: x.end,
-        pause: n(x.pause || 0),
+        pause,
         closed: date,
         hours: round(hours),
-        units: +x.units,
+        units,
         electricity,
         labour,
         diesel,
@@ -267,16 +306,21 @@ export function apply(d, k, a, x, id, date) {
         x.name && Number.isFinite(Date.parse(x.start)),
         "Enter batch name and start",
       );
-      const kg = pos(x.kg);
-      const inputs = consumeRaw(x.item, kg);
+      const rawMaster = master(x.item, "Raw"),
+        kg = pos(x.kg, "Input kg must be greater than zero"),
+        inputs = consumeRaw(x.item, kg, x.lot),
+        raw = round(
+          inputs.reduce((total, input) => total + input.kg * input.cost, 0),
+        );
+      stock(x.item, -kg);
       add({
         name: x.name,
         start: x.start,
-        material: master(x.item, "Raw").name,
+        material: rawMaster.name,
         kg,
-        raw: round(kg * stock(x.item, -kg)),
+        raw,
         inputs,
-        workers: n(x.workers),
+        workers: n(x.workers, 0, "Enter the number of workers"),
         wage: rate(d, "3"),
         power: rate(d, "2"),
       });

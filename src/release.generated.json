@@ -1,0 +1,31 @@
+{
+  "version": "1.1.0",
+  "releases": [
+    {
+      "sha": "9467f479b2718fe1215237bec6e2399bb5337caa",
+      "date": "2026-12-19",
+      "version": "1.1.0",
+      "notes": [
+        {
+          "kind": "New",
+          "text": "AARTHA Mill desktop workspace with masters, purchases, quality lots, production, stock, sales, dispatch, expenses and backups."
+        },
+        {
+          "kind": "Improved",
+          "text": "Verify signed desktop updates, back up the local mill database and keep company data separate."
+        }
+      ]
+    },
+    {
+      "sha": "9467f479b2718fe1215237bec6e2399bb5337caa",
+      "date": "2026-12-18",
+      "version": "1.0.0",
+      "notes": [
+        {
+          "kind": "New",
+          "text": "Initial AARTHA Mill pilot with production, stock, sales and company isolation."
+        }
+      ]
+    }
+  ]
+}

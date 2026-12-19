@@ -42,6 +42,7 @@ else app.whenReady().then(async () => {
       try { dir = JSON.parse(await fs.readFile(config, "utf8")); } catch { return null; }
     }
     try { dir = await fs.realpath(dir); await fs.access(dir, 6); } catch { return null; }
+    if (!pick && folder && workspace && folder.dir === dir) return { id: folder.id, name: path.basename(dir) };
     const nextWorkspace = openWorkspace(dir);
     if (workspace) workspace.close();
     workspace = nextWorkspace;
@@ -56,7 +57,7 @@ else app.whenReady().then(async () => {
     return request(workspace, { action: "backup" }, session);
   });
   guarded("workspace:request", async (message) => {
-    if (!folder || !workspace || message.action === "setup") return { setup: !folder };
+    if (!folder || !workspace) return { setup: true };
     return request(workspace, message, session);
   });
   guarded("record", async (id, name, data) => {

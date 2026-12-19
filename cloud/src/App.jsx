@@ -55,13 +55,19 @@ export default function App() {
     }
   }
   useEffect(() => {
-    if (window.millDesktop) {
-      window.millDesktop.folder().then((selected) => {
-        setFolder(selected || null);
-      }).catch((e) => E(e.message));
-      window.millDesktop.setupCode().then(setSetupKey).catch((e) => E(e.message));
-    }
-    send("read");
+    (async () => {
+      if (window.millDesktop) {
+        try {
+          const selected = await window.millDesktop.folder();
+          setFolder(selected || null);
+          setSetupKey(selected ? await window.millDesktop.setupCode() : null);
+        } catch (e) {
+          E(e.message);
+          return;
+        }
+      }
+      await send("read");
+    })();
   }, []);
   async function chooseFolder() {
     setFolderBusy(true);
@@ -70,6 +76,7 @@ export default function App() {
       const selected = await window.millDesktop.folder(true);
       if (selected) {
         setFolder(selected);
+        setSetupKey(await window.millDesktop.setupCode());
         await send("read");
       }
     } catch (e) {
@@ -155,6 +162,9 @@ export default function App() {
         discount: 0,
         count: 1,
         workers: 1,
+        units: 0,
+        pause: 0,
+        lot: "auto",
         extra: 0,
         diesel: 0,
         commission: 0,
@@ -203,6 +213,8 @@ export default function App() {
             const v = e.target.value;
             if (k === "item" && page === "Sales")
               F({ ...f, item: v, rate: price(stock(v)?.cost || 0, margin) });
+            else if (k === "item" && page === "Mill")
+              F({ ...f, item: v, lot: "auto" });
             else set(k, v);
           }}
         >
@@ -221,6 +233,10 @@ export default function App() {
   }
   function fields() {
     const a = f.action,
+      selectedLot =
+        f.lot && f.lot !== "auto"
+          ? (d.Lots || []).find((lot) => lot.id === f.lot)
+          : null,
       payment = (
         <>
           {num("paid", "Received ₹ · 0 for credit")}
@@ -366,7 +382,25 @@ export default function App() {
       );
       return (
         <>
-          {field("end", "Finished", "datetime-local")}
+          <p>
+            Started {f.start?.replace("T", " ")} · Working hours{" "}
+            {Number.isFinite(time) ? round(Math.max(0, time)) : "—"}
+          </p>
+          <label>
+            Finished
+            <input
+              type="datetime-local"
+              required
+              min={f.start}
+              value={f.end ?? ""}
+              onChange={(e) => set("end", e.target.value)}
+            />
+          </label>
+          {time <= 0 && (
+            <p style={{ color: "var(--red)" }}>
+              Finished must be later than Started plus Idle hours.
+            </p>
+          )}
           {field("pause", "Idle hours (optional)", "number", true)}
           {num("units", "Meter consumption · kWh")}
           {num("diesel", "Generator diesel ₹")}
@@ -495,11 +529,18 @@ export default function App() {
                 {field("name", "Name · use 30KG suffix for packs")}
               </>
             )}
-            {num(
-              "amount",
-              f.type === "Bag"
-                ? "Price per empty bag ₹"
-                : "Rate / default value",
+            {f.type === "Raw" ? (
+              <p>
+                Raw material cost comes from Purchase receipts and their landed
+                cost per lot. No manual raw rate is needed.
+              </p>
+            ) : (
+              num(
+                "amount",
+                f.type === "Bag"
+                  ? "Price per empty bag ₹"
+                  : "Rate / default value",
+              )
             )}
             {f.id && f.type === "Bag" && num("qty", "Add empty bags to stock")}
           </>
@@ -538,9 +579,45 @@ export default function App() {
             {field("name", "Batch name")}
             {field("start", "Started", "datetime-local")}
             {select("item", "Raw stock", opts("Raw"))}
+            {f.item && (
+              <label>
+                Raw lot
+                <select
+                  value={f.lot || "auto"}
+                  onChange={(e) => set("lot", e.target.value)}
+                >
+                  <option value="auto">
+                    Auto · oldest released lot first
+                  </option>
+                  {(d.Lots || [])
+                    .filter(
+                      (lot) =>
+                        lot.item === f.item &&
+                        lot.remaining > 0 &&
+                        lot.status === "Released",
+                    )
+                    .map((lot) => (
+                      <option key={lot.id} value={lot.id}>
+                        {lot.name} · {lot.supplier} · {lot.remaining} kg ·{" "}
+                        {money(lot.cost)}/kg
+                      </option>
+                    ))}
+                </select>
+              </label>
+            )}
+            {selectedLot && (
+              <p>
+                Using {selectedLot.name} landed cost{" "}
+                {money(selectedLot.cost)}/kg · {selectedLot.remaining} kg
+                remaining.
+              </p>
+            )}
             {num("kg", "Input kg")}
             {num("workers", "Workers")}
-            <p>Starting consumes raw stock immediately.</p>
+            <p>
+              Starting consumes raw stock immediately at each selected lot's
+              landed purchase cost.
+            </p>
           </>
         );
       case "Sales":
@@ -754,7 +831,10 @@ export default function App() {
                                   "account",
                                   "ifsc",
                                   "receipts",
-                                ].includes(k) && v !== "",
+                                  "inputs",
+                                ].includes(k) &&
+                                v !== "" &&
+                                (v === null || typeof v !== "object"),
                             )
                             .map(([k, v]) => (
                               <span key={k}>

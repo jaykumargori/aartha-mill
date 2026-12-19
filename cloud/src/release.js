@@ -1,6 +1,15 @@
-export const MILL_VERSION = "1.1.0";
-export const RELEASES_URL = "https://github.com/jaykumargori/aartha-mill/releases";
-export const releaseNotes = [
-  { version: "1.1.0", date: "19 December 2026", notes: ["AARTHA Mill responsive workspace and interactive dashboards", "Quality lots, partial receipts, multi-product invoicing and dispatch", "Local workspace, portable backups and software update settings"] },
-  { version: "1.0.0", date: "18 December 2026", notes: ["Initial AARTHA Mill pilot with production, stock, sales and company isolation"] },
-];
+import generated from "./release.generated.json";
+
+export const MILL_VERSION = generated.version;
+export const RELEASES_URL =
+  "https://github.com/jaykumargori/aartha-mill/releases";
+export const releaseNotes = generated.releases.map((release) => ({
+  version: release.version,
+  date: new Date(release.date + "T00:00:00Z").toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }),
+  notes: release.notes.map((note) => `${note.kind} · ${note.text}`),
+}));

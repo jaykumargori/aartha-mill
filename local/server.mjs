@@ -68,16 +68,16 @@ createServer(async (req, res) => {
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
       return res.end(JSON.stringify(proof));
     }
-    const js = req.url === "/app.js",
-      css = req.url === "/app.css";
+    const js = req.url === "/mill.js",
+      css = req.url === "/mill.css";
     res.setHeader(
       "Content-Type",
       js ? "text/javascript" : css ? "text/css" : "text/html; charset=utf-8",
     );
     res.end(
       js || css
-        ? readFileSync(new URL("." + req.url, import.meta.url))
-        : '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>AARTHA Mill</title><link rel="stylesheet" href="/app.css"><div id="root"></div><script src="/app.js"></script>',
+        ? readFileSync(new URL("../src" + req.url, import.meta.url))
+        : readFileSync(new URL("../src/index.html", import.meta.url)),
     );
   } catch {
     res.writeHead(500);

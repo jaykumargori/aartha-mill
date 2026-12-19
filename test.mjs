@@ -1,5 +1,5 @@
 import { handle } from "./src/service.js";
-import { position, price } from "./src/model.js";
+import { position, price, removeLegacyBajra } from "./src/model.js";
 import assert from "node:assert/strict";
 let row,
   cookie = "",
@@ -22,7 +22,7 @@ async function call(action, k, x, fail = false) {
   const result = await res.json();
   if (fail) {
     assert.ok(result.error);
-    return;
+    return result;
   }
   assert.equal(result.error, undefined);
   d = result;
@@ -32,6 +32,7 @@ const post = (k, x, f) => call("post", k, x, f),
 await call("setup", "", { key: "setup", ...user("owner") });
 await post("Clients", { name: "Test", mode: "Local", ...user("mill") });
 await call("login", "", user("mill"));
+assert.equal(d.Masters.some((m) => m.name === "Bajra"), false);
 await post("Users", { ...user("reader"), rights: { Stock: "Read" } });
 await post("Masters", { type: "Supplier", name: "Supplier", amount: 0 });
 const supplier = d.Masters[0].id;
@@ -158,13 +159,18 @@ console.log('Partial purchase receipts and landed cost passed');
 await post('Quality',{lot:d.Lots.find(lot=>lot.remaining===400).id,result:'DEVIATION',moisture:12.5,foreignMatter:0.2,damaged:1,actor:'Lab',reviewer:'Quality',reviewResult:'RELEASE',remarks:'Independent reviewer accepted the deviation'});
 assert.equal(d.Lots[0].status,'Released');
 await post('Masters',{type:'Vehicle',name:'Demo truck',amount:0});
-const vehicle=d.Masters[0].id;
+const vehicle=d.Masters.find(m=>m.type==='Vehicle').id;
+await post('Masters',{type:'Raw',name:'Maize'});
+const maize=d.Masters.find(m=>m.name==='Maize').id;
+assert.equal(d.Masters.find(m=>m.id===maize).amount,0);
 await post('Masters',{id:'10',qty:200,amount:5});
-await post('Purchase',{supplier,item:'1',rate:18,tons:1,commission:0,freight:0,hamali:0});
+await post('Purchase',{supplier,item:maize,rate:18,tons:1,commission:0,freight:0,hamali:0});
 await post('Purchase',{action:'Receive',id:d.Purchase[0].id,tons:1,extra:0});
-await post('Quality',{lot:d.Lots.find(lot=>lot.item==='1').id,result:'PASS',moisture:11,foreignMatter:0.2,damaged:1,actor:'Lab',reviewer:'Quality'});
-await post('Mill',{item:'1',name:'Multi-product run',workers:1,kg:1000,start:'2026-12-18T08:00'});
+await post('Quality',{lot:d.Lots.find(lot=>lot.item===maize).id,result:'PASS',moisture:11,foreignMatter:0.2,damaged:1,actor:'Lab',reviewer:'Quality'});
+await post('Mill',{item:maize,lot:d.Lots.find(lot=>lot.item===maize).id,name:'Multi-product run',workers:1,kg:1000,start:'2026-12-18T08:00'});
 await post('Mill',{action:'Complete',id:d.Mill[0].id,end:'2026-12-18T12:00',units:0,diesel:0,extra:0,lines:[{product:'7',bag:'10',count:160},{product:'8',bag:'12',count:5}]});
+assert.equal(d.Mill[0].raw,18000);
+assert.equal(d.Mill[0].inputs[0].cost,18);
 const beforeSale=d.Stock.find(s=>s.id==='7').qty;
 const feedBeforeSale=d.Stock.find(s=>s.id==='8').qty;
 await post('Sales',{customer,lines:[{item:'7',count:2,rate:50,discount:10},{item:'8',count:1,rate:25,discount:0}],paid:100,mode:'Cash',discount:0});
@@ -186,11 +192,11 @@ assert.ok(d.Dispatch&&d.Sales&&!d.Mill&&!d.Employees);
 await post('Mill',{},true);
 console.log('Dispatch permissions and company data isolation passed');
 await call('login','',user('mill'));
-await post('Purchase',{supplier,item:'1',rate:18,tons:1,commission:0,freight:0,hamali:0});
+await post('Purchase',{supplier,item:maize,rate:18,tons:1,commission:0,freight:0,hamali:0});
 await post('Purchase',{action:'Receive',id:d.Purchase[0].id,tons:1,extra:0});
-const failedLot=d.Lots.find(lot=>lot.remaining===1000&&lot.item==='1').id;
+const failedLot=d.Lots.find(lot=>lot.remaining===1000&&lot.item===maize).id;
 await post('Quality',{lot:failedLot,result:'FAIL',moisture:18,foreignMatter:1,damaged:4,actor:'Lab',reviewer:'Quality',remarks:'Failed acceptance test'});
-await post('Mill',{item:'1',name:'Rejected lot cannot run',workers:1,kg:10,start:'2026-12-18T08:00'},true);
+await post('Mill',{item:maize,lot:failedLot,name:'Rejected lot cannot run',workers:1,kg:10,start:'2026-12-18T08:00'},true);
 assert.equal(d.Lots.find(lot=>lot.id===failedLot).status,'Failed');
 console.log('Quality release, independent deviation review and failed-lot hold passed');
 await post('Users',{...user('lab'),rights:{Quality:'Write'}});
@@ -219,3 +225,45 @@ await call('read');
 assert.equal(d.Masters.length,originalMasterCount);
 assert.equal(d.Dispatch.length,1);
 console.log('Company backup and restore passed');
+
+// Per-lot landed costing, lot selection, completion timing and legacy Bajra cleanup.
+const legacy = { Masters: [{ id: "0", type: "Raw", name: "Wheat", amount: 0 }, { id: "1", type: "Raw", name: "Bajra", amount: 0 }], Stock: [], Purchase: [], Lots: [], Mill: [] };
+assert.equal(removeLegacyBajra(legacy), true);
+assert.equal(legacy.Masters.some((m) => m.name === "Bajra"), false);
+const usedLegacy = { Masters: [{ id: "0", type: "Raw", name: "Wheat", amount: 0 }, { id: "1", type: "Raw", name: "Bajra", amount: 0 }], Stock: [], Purchase: [], Lots: [{ item: "1" }], Mill: [] };
+assert.equal(removeLegacyBajra(usedLegacy), false);
+row = undefined; cookie = ""; d = {};
+await call("setup", "", { key: "setup", ...user("owner") });
+await post("Clients", { name: "Lot Mill", mode: "Local", ...user("mill-admin") });
+await call("login", "", user("mill-admin"));
+await post("Masters", { type: "Supplier", name: "Lot Supplier", amount: 0 });
+const lotSupplier = d.Masters.find((m) => m.type === "Supplier").id;
+await post("Purchase", { supplier: lotSupplier, item: "0", rate: 20, tons: 1, commission: 100, freight: 0, hamali: 0 });
+await post("Purchase", { action: "Receive", id: d.Purchase[0].id, tons: 1, extra: 0 });
+const firstLot = d.Lots.find((lot) => lot.remaining === 1000).id;
+await post("Quality", { lot: firstLot, result: "PASS", moisture: 11, foreignMatter: 0.2, damaged: 1, actor: "Lab", reviewer: "QA" });
+await post("Purchase", { supplier: lotSupplier, item: "0", rate: 30, tons: 1, commission: 100, freight: 0, hamali: 0 });
+await post("Purchase", { action: "Receive", id: d.Purchase[0].id, tons: 1, extra: 0 });
+const secondLot = d.Lots.find((lot) => lot.item === "0" && lot.id !== firstLot).id;
+await post("Quality", { lot: secondLot, result: "PASS", moisture: 11, foreignMatter: 0.2, damaged: 1, actor: "Lab", reviewer: "QA" });
+assert.equal(d.Lots.find((lot) => lot.id === firstLot).cost, 20.1);
+assert.equal(d.Lots.find((lot) => lot.id === secondLot).cost, 30.1);
+await post("Mill", { item: "0", lot: firstLot, name: "Selected first lot", workers: 1, kg: 500, start: "2026-12-18T08:00" });
+assert.equal(d.Mill[0].raw, 10050);
+assert.equal(d.Mill[0].inputs.length, 1);
+await post("Mill", { item: "0", lot: "auto", name: "Auto two lots", workers: 1, kg: 700, start: "2026-12-18T08:00" });
+assert.equal(d.Mill[0].raw, roundTo(500 * 20.1 + 200 * 30.1));
+assert.equal(d.Mill[0].inputs.length, 2);
+await post("Mill", { item: "0", lot: secondLot, name: "Selected second lot", workers: 1, kg: 100, start: "2026-12-18T08:00" });
+assert.equal(d.Mill[0].raw, 3010);
+await post("Masters", { id: "12", qty: 100, amount: 5 });
+const run = await post("Mill", { item: "0", lot: "auto", name: "Timed batch", workers: 1, kg: 300, start: "2026-12-18T08:00" });
+const sameTime = await post("Mill", { action: "Complete", id: d.Mill[0].id, end: "2026-12-18T08:00", units: 0, diesel: 0, extra: 0, lines: [{ product: "5", bag: "12", count: 1 }] }, true);
+assert.match(sameTime.error, /Finished must be later than Started/);
+const badIdle = await post("Mill", { action: "Complete", id: d.Mill[0].id, end: "2026-12-18T10:00", pause: 2, units: 0, diesel: 0, extra: 0, lines: [{ product: "5", bag: "12", count: 1 }] }, true);
+assert.match(badIdle.error, /Finished must be later than Started/);
+await post("Mill", { action: "Complete", id: d.Mill[0].id, end: "2026-12-18T12:00", pause: 0, units: 0, diesel: 0, extra: 0, lines: [{ product: "5", bag: "12", count: 1 }] });
+assert.equal(d.Mill[0].hours, 4);
+assert.equal(d.Mill[0].kgOut, 30);
+console.log('Per-lot costing, completion timing and Bajra cleanup passed');
+function roundTo(value) { return Math.round((value + Number.EPSILON) * 100) / 100; }
