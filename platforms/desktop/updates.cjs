@@ -4,7 +4,7 @@ const fs = require("node:fs/promises"),
 const { createReadStream, createWriteStream } = require("node:fs");
 const { pipeline } = require("node:stream/promises");
 const { Readable } = require("node:stream");
-const repo = "https://github.com/jaykumargori/aartha-business-suite";
+const repo = "https://github.com/jaykumargori/aartha-mill";
 const dataName = /^mill\.sqlite$/;
 const digest = (bytes) =>
   crypto.createHash("sha256").update(bytes).digest("hex");
@@ -296,7 +296,7 @@ async function setup({
         chosen.local
           ? { ok: true, body: Readable.toWeb(createReadStream(chosen.local)) }
           : await fetchAsset(
-              "download/main-" + chosen.releases[0].sha + "/" + platform,
+              "download/mill-main-" + chosen.releases[0].sha + "/" + platform,
               300000,
             ),
         file,

@@ -100,6 +100,7 @@ for (const platformName of ["win32", "darwin"])
         opened = 0,
         locked = false,
         stopped = false;
+      const urls = [];
       const ipc = {};
       const opts = {
         platformName,
@@ -111,12 +112,14 @@ for (const platformName of ["win32", "darwin"])
             on() {},
             setPermissionRequestHandler() {},
             setPermissionCheckHandler() {},
-            fetch: async (url) =>
-              new Response(
+            fetch: async (url) => {
+              urls.push(url);
+              return new Response(
                 url.endsWith(".json")
                   ? JSON.stringify({ payload, signature })
                   : installer,
-              ),
+              );
+            },
           }),
         },
         dialog: {
@@ -141,6 +144,7 @@ for (const platformName of ["win32", "darwin"])
       assert.equal(await setup(opts), true);
       const offer = await ipc["updates:check"]();
       assert.equal(offer.version, manifest.version);
+      assert.equal(urls[0], "https://github.com/jaykumargori/aartha-mill/releases/latest/download/update.json");
       assert.equal(await ipc["updates:install"](offer.version, active), false);
       assert.equal(opened, 0);
       confirm = 1;
@@ -170,6 +174,7 @@ for (const platformName of ["win32", "darwin"])
       }
       assert.equal(await ipc["updates:install"](offer.version, active), true);
       assert.equal(opened, 1);
+      assert.equal(urls.at(-1), `https://github.com/jaykumargori/aartha-mill/releases/download/mill-main-${"a".repeat(40)}/${offer.platform}`);
       assert.equal(
         digest(await fs.readFile(path.join(dir, active.name))),
         active.hash,

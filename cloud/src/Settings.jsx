@@ -62,9 +62,13 @@ export default function Settings({ d, send }) {
     if (!offer || d.user.role !== "Admin") return;
     setBusy(true);
     try {
-      const active = await fetch("/api/workspace-proof", { method: "POST", headers: { "X-Mill": "1", "Content-Type": "application/json" }, body: JSON.stringify({ action: "workspace-proof", version: d.version }) });
-      if (!active.ok) throw Error("Could not verify the current workspace");
-      const proof = await active.json();
+      const folder = await window.millDesktop?.folder();
+      if (!folder) throw Error("Reconnect the local Mill workspace before updating.");
+      const bytes = await window.millDesktop.record(folder.id, "mill.sqlite");
+      if (!bytes) throw Error("Could not read the local Mill workspace.");
+      const digest = await crypto.subtle.digest("SHA-256", bytes);
+      const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+      const proof = { name: "mill.sqlite", hash };
       const installed = await window.millDesktop.updates.install(offer.version, proof);
       if (!installed) setChecked("Update cancelled. Your workspace was not changed.");
     } catch (exception) { setChecked(exception.message); }

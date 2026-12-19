@@ -1,7 +1,6 @@
 const { createServer } = require("node:http");
 const { readFileSync } = require("node:fs");
 const { DatabaseSync } = require("node:sqlite");
-const { createHash } = require("node:crypto");
 const { handle } = require("../src/service.js");
 
 async function startMillServer(folder) {
@@ -38,14 +37,6 @@ async function startMillServer(folder) {
         if (!company) { res.writeHead(403); return res.end(); }
         res.writeHead(200, { "Content-Type": "application/json", "Content-Disposition": "attachment; filename=aartha-mill-company.json", "Cache-Control": "no-store" });
         return res.end(JSON.stringify({ schema: "aartha-mill-backup", format: 1, company }));
-      }
-      if (req.url === "/api/workspace-proof") {
-        const row = store.read();
-        if (!row) { res.writeHead(404); return res.end(); }
-        const state = JSON.parse(row.body), token = sessionCookie.match(/(?:^|; )mill=([\w-]+)/)?.[1], session = state.sessions.find((item) => item.token === token), user = state.users.find((item) => item.id === session?.user);
-        if (!user || user.role !== "Admin") { res.writeHead(403); return res.end(); }
-        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-        return res.end(JSON.stringify({ name: "mill.sqlite", hash: createHash("sha256").update(row.body).digest("hex") }));
       }
       const js = req.url === "/app.js", css = req.url === "/app.css";
       res.setHeader("Content-Type", js ? "text/javascript" : css ? "text/css" : "text/html; charset=utf-8");
