@@ -2,7 +2,6 @@ const { app, BrowserWindow, ipcMain, shell, dialog, Menu } = require("electron")
 const fs = require("node:fs/promises"), path = require("node:path"), { randomUUID } = require("node:crypto");
 const { pathToFileURL } = require("node:url");
 
-const home = pathToFileURL(path.join(__dirname, "../../src/index.html")).href;
 let win, folder, updateLocked = false, writes = 0, releaseSession;
 const external = (url) => {
   const target = new URL(url);
@@ -11,7 +10,7 @@ const external = (url) => {
 function guarded(name, fn) {
   ipcMain.handle(name, (event, ...args) => {
     const url = event.senderFrame.url;
-    if (event.senderFrame !== win.webContents.mainFrame || (url !== home && !/^http:\/\/127\.0\.0\.1:\d+\/$/.test(url))) throw Error("Invalid window");
+    if (event.senderFrame !== win.webContents.mainFrame || !/^http:\/\/127\.0\.0\.1:\d+\/$/.test(url)) throw Error("Invalid window");
     return fn(...args);
   });
 }
@@ -30,7 +29,7 @@ else app.whenReady().then(async () => {
   } else {
     for (const action of ["check", "choose", "login", "logout", "backups", "install"]) guarded(`updates:${action}`, () => { throw Error("Updates are available in packaged desktop builds only."); });
   }
-  guarded("folder", async (pick) => {
+  async function openFolder(pick) {
     if (updateLocked) throw Error("Update in progress.");
     let dir;
     if (pick) {
@@ -48,7 +47,15 @@ else app.whenReady().then(async () => {
     await win.loadURL(millServer.url);
     folder = { dir, id: randomUUID() };
     return { id: folder.id, name: path.basename(dir) };
-  });
+  }
+  const { startMillServer } = require("../../local/desktop.cjs");
+  async function openPreview() {
+    if (millServer) await millServer.close();
+    millServer = await startMillServer(null, true);
+    await win.loadURL(millServer.url);
+  }
+  guarded("workspace:preview", openPreview);
+  guarded("folder", openFolder);
   guarded("record", async (id, name, data) => {
     if (!folder || folder.id !== id || name !== "mill.sqlite" || updateLocked) throw Error("Invalid workspace file");
     writes++;
@@ -65,5 +72,9 @@ else app.whenReady().then(async () => {
   win = new BrowserWindow({ width: 1400, height: 900, webPreferences: { preload: path.join(__dirname, "preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false } });
   app.on("second-instance", () => win.focus());
   win.on("closed", () => app.quit());
-  await win.loadURL(home);
+  if (await openFolder(false)) return;
+  await openPreview();
+}).catch((error) => {
+  dialog.showErrorBox("AARTHA Mill could not open", error.message);
+  app.quit();
 });

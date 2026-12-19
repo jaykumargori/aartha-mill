@@ -10,5 +10,6 @@ contextBridge.exposeInMainWorld("millDesktop", {
     install: (version, active) => ipcRenderer.invoke("updates:install", version, active),
   },
   folder: (pick) => ipcRenderer.invoke("folder", pick),
+  preview: () => ipcRenderer.invoke("workspace:preview"),
   record: (id, name, data) => ipcRenderer.invoke("record", id, name, data),
 });

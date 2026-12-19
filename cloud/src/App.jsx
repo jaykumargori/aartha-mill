@@ -24,6 +24,9 @@ export default function App() {
     [f, F] = useState(null),
     [err, E] = useState(""),
     [busy, B] = useState(false),
+    [folder, setFolder] = useState(typeof window !== "undefined" && window.millDesktop ? null : {}),
+    [setupKey, setSetupKey] = useState(""),
+    [folderBusy, setFolderBusy] = useState(false),
     [day, setDay] = useState(today().slice(0, 10)),
     [search, S] = useState("");
   async function send(action, x = {}, k = page) {
@@ -56,8 +59,28 @@ export default function App() {
     }
   }
   useEffect(() => {
+    if (window.millDesktop) {
+      window.millDesktop.preview().then((selected) => {
+        setSetupKey(selected.setupKey || "");
+      }).catch((e) => E(e.message));
+    }
     send("read");
   }, []);
+  async function chooseFolder() {
+    setFolderBusy(true);
+    E("");
+    try {
+      const selected = await window.millDesktop.folder(true);
+      if (selected) {
+        setFolder(selected);
+        await send("read");
+      }
+    } catch (e) {
+      E(e.message);
+    } finally {
+      setFolderBusy(false);
+    }
+  }
   if (!d) return <p>{err || "Opening AARTHA…"}</p>;
   const auth = (
     <>
@@ -91,15 +114,18 @@ export default function App() {
         >
           <div className="eyebrow">Mill Edition</div>
           <h2>{d.setup ? "Set up owner" : "Welcome back"}</h2>
+          {window.millDesktop && <div className="auth-data-path"><b>Computer data folder</b><p>{folder ? folder.name : "No folder connected"}</p><button className="btn sm" type="button" disabled={folderBusy} onClick={chooseFolder}>{folderBusy ? "Opening…" : folder ? "Reconnect / change folder" : "Choose data folder"}</button></div>}
+          {window.millDesktop && !folder && <p className="module-note">Select a folder on this computer to open your local Mill workspace.</p>}
           {d.setup && (
             <label>
               Owner setup code
-              <input required name="key" />
+              <input required name="key" defaultValue={setupKey} readOnly={Boolean(setupKey)} />
             </label>
           )}
           {auth}
           <p>{err}</p>
-          <button className="btn primary" disabled={busy}>{busy ? "Signing in…" : "Continue"}</button>
+          <button className="btn primary" disabled={busy || (window.millDesktop && !folder)}>{busy ? "Signing in…" : "Continue"}</button>
+          {window.millDesktop && <p className="module-note">Your company data stays in the selected folder on this computer. Keep the setup code private.</p>}
         </form>
       </div>
     );
