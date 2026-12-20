@@ -14,6 +14,7 @@ async function checkMill(page) {
     if (!['Plant position', 'Reports', 'Settings'].includes(name)) assert.equal(await page.locator('.lookup').count(), 1);
   }
   await page.locator('.nav-item').filter({ hasText: 'Mill' }).click();
+  assert((await page.locator('tbody tr').first().innerText()).includes('Completed'));
   await page.locator('tbody tr').first().getByRole('button', { name: 'View', exact: true }).click();
   assert((await page.locator('.modal-body').innerText()).includes('Input lot'));
   await page.locator('.modal-foot').getByRole('button', { name: 'Close', exact: true }).click();
