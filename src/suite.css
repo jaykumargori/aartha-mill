@@ -388,3 +388,142 @@
 .access-footer-note{padding:0 3px;color:#8291a3;font-size:9px;line-height:1.5}
 @media(max-width:980px){.access-module-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.access-user-create .form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:620px){.access-summary{align-items:flex-start;padding:16px}.access-summary-count{min-width:82px}.access-panel{padding:15px}.access-panel-head{flex-direction:column}.access-inline-actions{width:100%}.access-module-grid{grid-template-columns:1fr}.access-user-create .form-grid{grid-template-columns:1fr}.access-role-select{width:100%;max-width:none}.access-user-editor{padding:11px}}
+
+/* Phase 1 reports, period filter and Settings action polish. */
+.topbar .financial-period-control .period-dates{display:flex;align-items:center;gap:4px;border-left:1px solid #edf0f4;padding-left:7px;min-width:0}
+.topbar .financial-period-control .period-dates input{width:112px;height:24px;border:0;background:#f8fafc;border-radius:5px;padding:3px 4px;font-size:10px;font-weight:650;color:#31465f}
+.topbar .financial-period-control .period-dates span{color:#9aa5b3;font-size:10px;font-weight:500}
+.topbar .financial-period-control select{min-width:0}
+.reports-page{display:flex;flex-direction:column;gap:15px;min-width:0}
+.reports-page>.info-strip{margin-bottom:0}
+.reports-page>.card.panel,.dashboard-grid>.card.panel{min-width:0}
+.report-panel{min-width:0}
+.report-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:15px}
+.report-metric{display:flex;flex-direction:column;gap:5px;min-width:0;padding:13px 14px;border:1px solid #edf1f5;border-radius:11px;background:#fafbfd}
+.report-metric.accent{border-color:#d8e8f8;background:#f5faff}
+.report-metric span{font-size:9.5px;font-weight:650;color:#7d8b9d}
+.report-metric b{font-size:17px;letter-spacing:-.35px;color:#20334b;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.report-metric small{font-size:9.5px;line-height:1.45;color:#8d9aaa}
+.report-metric.good b{color:var(--teal)}
+.report-metric.bad b{color:var(--red)}
+.report-table td:last-child,.report-table th:last-child{text-align:right}
+.report-table td.neg,.report-table tr.neg td:last-child{color:var(--red)}
+.report-table tr.total td{font-weight:750;color:#203149;border-top:1px solid #e4e9ef}
+.report-table tr.total.neg td:last-child{color:var(--red)}
+.insight-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px;margin-bottom:15px}
+.insight-grid>.card.panel{min-width:0;margin:0}
+.rank-list{display:flex;flex-direction:column;gap:12px}
+.rank-row{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(50px,1fr) auto;grid-template-areas:"main track amount";align-items:center;gap:10px;font-size:11px}
+.rank-main{grid-area:main;min-width:0}
+.rank-main b{display:block;color:#30445d;overflow-wrap:anywhere}
+.rank-main small{display:block;margin-top:3px;font-size:9px;line-height:1.4;color:#909dac;overflow-wrap:anywhere}
+.rank-track{grid-area:track;display:block;height:8px;border-radius:4px;background:#edf2f8;overflow:hidden}
+.rank-track i{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,#f6b04c,#ed8526)}
+.rank-row.parties .rank-track i{background:linear-gradient(90deg,#2d7ed2,#24b6c0)}
+.rank-amount{grid-area:amount;text-align:right;font-weight:750;color:#203149;font-variant-numeric:tabular-nums;white-space:nowrap}
+.rank-amount small{display:block;margin-top:2px;font-size:9px;font-weight:500;color:#909dac}
+.vehicle-report-cats{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.vehicle-cat{display:flex;align-items:center;gap:8px;min-width:0;padding:8px 10px;border:1px solid #e8edf3;border-radius:9px;background:#fafbfd;font-size:10px;color:#6e7f93}
+.vehicle-cat b{color:#203149;font-variant-numeric:tabular-nums}
+.vehicle-report-panel .table-wrap{margin-top:12px}
+.vehicle-report-panel .module-note{margin:12px 0 0}
+.fleet .panel-head p{color:#93a0af}
+.planner-panel{margin-bottom:15px;min-width:0}
+.planner-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.planner-stat{display:flex;flex-direction:column;gap:4px;min-width:0;padding:11px 12px;border:1px solid #edf1f5;border-radius:10px;background:#fafbfd}
+.planner-stat span{font-size:9px;font-weight:700;letter-spacing:.35px;text-transform:uppercase;color:#8493a5}
+.planner-stat b{font-size:15px;letter-spacing:-.25px;color:#20334b;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.planner-stat small{font-size:9px;line-height:1.45;color:#8a98a9;overflow-wrap:anywhere}
+.planner-progress{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;margin-top:13px;font-size:10px;font-weight:650;color:#64768d}
+.planner-progress>div{height:9px;border-radius:5px;background:#edf2f8;overflow:hidden}
+.planner-progress i{display:block;height:100%;border-radius:5px;background:linear-gradient(90deg,#2d7ed2,#24b6c0)}
+.planner-panel .module-note{margin:11px 0 0}
+.stat-grid.five{grid-template-columns:repeat(5,minmax(0,1fr))}
+@media(max-width:1280px){.stat-grid.five{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:1100px){
+  .stat-grid.five,.report-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .planner-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .insight-grid{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:760px){
+  .topbar .financial-period-control{flex-wrap:wrap;height:auto;min-height:34px;row-gap:3px;max-width:100%;justify-content:center}
+  .topbar .financial-period-control .period-dates{border-left:0;padding-left:0;flex-wrap:wrap;justify-content:center}
+  .topbar .financial-period-control .period-dates input{width:104px}
+  .planner-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:520px){
+  .settings-company-panel .settings-license-actions{justify-content:flex-start;width:auto;max-width:100%}
+  .settings-company-panel .settings-license-actions .btn{width:auto;max-width:100%;flex:0 1 auto}
+  .report-metrics{grid-template-columns:minmax(0,1fr)}
+  .rank-row{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"main amount" "track track";row-gap:6px}
+  .rank-track{height:6px}
+  .planner-grid{grid-template-columns:minmax(0,1fr)}
+  .topbar .financial-period-control .period-dates input{width:100px}
+}
+@media(max-width:360px){.topbar .financial-period-control .period-dates input{width:92px;font-size:9.5px}}
+.settings-company-panel .settings-license-actions{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:flex-start;
+  gap:8px;
+  width:auto;
+  max-width:100%;
+  min-width:0;
+  margin:12px 0 0;
+  padding:0;
+  border:0;
+  border-radius:0;
+  background:transparent;
+}
+.settings-company-panel .settings-license-actions .btn{
+  width:auto;
+  max-width:100%;
+  flex:0 0 auto;
+  min-height:36px;
+  padding:9px 14px;
+}
+.settings-company-panel .settings-license-copy .update-status{
+  display:block;
+  width:fit-content;
+  max-width:100%;
+  margin:11px 0 0;
+  padding:10px 12px;
+  color:#147a62;
+  font-size:11px;
+  line-height:1.55;
+  overflow-wrap:anywhere;
+}
+@media(max-width:520px){
+  .settings-company-panel .settings-license-actions{width:auto;justify-content:flex-start}
+  .settings-company-panel .settings-license-actions .btn{width:auto;flex:0 1 auto}
+  .settings-company-panel .settings-license-copy .update-status{width:auto;max-width:100%}
+}
+
+/* Phase 2 operational controls: GST, quotations, stock ledger, payroll and maintenance. */
+.business-panel{margin-bottom:15px}
+.business-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.business-summary>span{display:flex;flex-direction:column;gap:4px;min-width:0;padding:10px 12px;border:1px solid #edf1f5;border-radius:9px;background:#fafbfd;font-size:10.5px;color:#4d6078;overflow-wrap:anywhere}
+.business-summary b{font-size:8.5px;font-weight:700;letter-spacing:.35px;text-transform:uppercase;color:#8a98a9}
+.tax-summary{display:flex;flex-wrap:wrap;gap:6px 14px;padding:10px 12px;border:1px solid #e5edf5;border-radius:9px;background:#f8fbfe;font-size:10px;color:#63768d}
+.tax-summary span{display:inline-flex;align-items:center;gap:6px}
+.tax-summary b{color:#203149;font-variant-numeric:tabular-nums}
+.invoice-head{display:flex;justify-content:space-between;gap:14px;align-items:flex-start}
+.invoice-head>div:last-child{text-align:right}
+.invoice-head p{margin:2px 0}
+.invoice-tax{padding:8px 0;border-top:1px dashed #dce4ed;border-bottom:1px dashed #dce4ed}
+.register-tools{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:7px;min-width:0}
+.register-tools .lookup{min-width:0;flex:1 1 140px}
+@media(max-width:900px){.business-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){
+  .business-summary{grid-template-columns:minmax(0,1fr)}
+  .register-tools{width:100%;justify-content:flex-start}
+  .register-tools .lookup{flex:1 1 100%}
+  .invoice-head{flex-direction:column}
+  .invoice-head>div:last-child{text-align:left}
+}
+@media print{
+  .register-tools .btn,.tools,.sidebar,.topbar,.page-head .tools,.app-footer{display:none!important}
+  .main-area,.content,.card.panel{box-shadow:none!important;border-color:#d8dee6!important}
+  .data-table{font-size:10px}
+}

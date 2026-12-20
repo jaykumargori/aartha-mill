@@ -182,7 +182,8 @@ export async function handle(req, store, setup) {
           user.rights = x.rights;
         } else await create(c.id, "Staff");
       } else {
-        requireOk(admin || u.rights[k] === "Write");
+        const moduleKey = k === "Business" ? "Masters" : k;
+        requireOk(admin || u.rights[moduleKey] === "Write");
         const date = new Date(Date.now() + 19800000).toISOString().slice(0, 10);
         apply(c.data, k, x.action, x, uid(), date);
       }
@@ -226,32 +227,54 @@ export async function handle(req, store, setup) {
                   account: account?.slice(-4),
                 }))
               : c.data[key];
+      if (can("Masters")) result.Business = c.data.Business || {};
+      if (can("Employees")) result.Payroll = c.data.Payroll || [];
+      if (can("Stock") || can("Mill") || can("Sales")) {
+        result.FinishedLots = c.data.FinishedLots || [];
+        result.StockLedger = c.data.StockLedger || [];
+      }
+      if (can("Purchase") || can("Quality")) result.StockLedger = c.data.StockLedger || [];
       if (!can("Sales") && can("Dispatch"))
         result.Sales = c.data.Sales.map(({ id, number, customer, total, kg }) => ({ id, number, customer, total, kg }));
       if (can("Quality") || can("Mill")) result.Lots = c.data.Lots;
-      if (can("Sales") || can("Mill") || can("Purchase") || can("Vehicles") || can("Dispatch") || can("Quality"))
+      if (
+        can("Masters") ||
+        can("Sales") ||
+        can("Quotations") ||
+        can("Mill") ||
+        can("Purchase") ||
+        can("Vehicles") ||
+        can("Dispatch") ||
+        can("Quality") ||
+        can("Expenses") ||
+        can("Stock") ||
+        can("Maintenance")
+      )
         result.Masters = c.data.Masters.filter(
           (m) =>
             can("Masters") ||
             m.type === "Rate" ||
-            ((can("Sales") || can("Dispatch")) && ["Customer", "Product", "Vehicle"].includes(m.type)) ||
+            ((can("Sales") || can("Dispatch") || can("Quotations")) && ["Customer", "Product", "Vehicle"].includes(m.type)) ||
             (can("Mill") && ["Raw", "Bag", "Product"].includes(m.type)) ||
             ((can("Purchase") || can("Quality")) && ["Raw", "Supplier"].includes(m.type)) ||
-            (can("Vehicles") && m.type === "Vehicle"),
+            ((can("Vehicles") || can("Maintenance")) && m.type === "Vehicle") ||
+            (can("Expenses") && m.type === "Expense") ||
+            (can("Stock") && ["Raw", "Bag", "Product"].includes(m.type)),
         );
-      if (can("Mill") || can("Sales") || can("Quality"))
+      if (can("Mill") || can("Sales") || can("Quality") || can("Stock"))
         result.Stock = c.data.Stock.filter(
           (r) =>
             can("Stock") ||
             can("Mill") ||
-            can("Quality") && c.data.Masters.find((m) => m.id === r.id)?.type === "Raw" ||
-            c.data.Masters.find((m) => m.id === r.id)?.type === "Product",
+            (can("Quality") && c.data.Masters.find((m) => m.id === r.id)?.type === "Raw") ||
+            (can("Sales") && c.data.Masters.find((m) => m.id === r.id)?.type === "Product"),
         );
-      if (can("Plant position") || can("Dashboard"))
+      if (can("Plant position") || can("Dashboard") || can("Reports"))
         result.summary = {
-          Sales: c.data.Sales.map(({ date, total, cost, paid, customer, lines, name, kg }) => ({
+          Sales: c.data.Sales.map(({ date, total, taxable, cost, paid, customer, lines, name, kg }) => ({
             date,
             total,
+            taxable,
             cost,
             paid,
             customer,
@@ -259,21 +282,29 @@ export async function handle(req, store, setup) {
             name,
             kg,
           })),
-          Employees: Object.entries(
-            c.data.Employees.reduce((t, r) => {
-              t[r.date] = (t[r.date] || 0) + r.amount;
-              return t;
-            }, {}),
-          ).map(([date, amount]) => ({ date, amount })),
-          Expenses: c.data.Expenses.map(({ date, amount, type, until }) => ({
+          Employees: (c.data.Employees || []).map(({ date, amount, exit }) => ({
+            date,
+            amount,
+            exit,
+          })),
+          Expenses: (c.data.Expenses || []).map(({ date, amount, type, until, name, category, paid, paidOn, voucher }) => ({
             date,
             amount,
             type,
             until,
+            name,
+            category,
+            paid,
+            paidOn,
+            voucher,
           })),
-          Vehicles: c.data.Vehicles.map(({ date, amount }) => ({
+          Vehicles: c.data.Vehicles.map(({ date, amount, name, type, litres, distance }) => ({
             date,
             amount,
+            name,
+            type,
+            litres,
+            distance,
           })),
           Mill: c.data.Mill.map(({ closed, kg, kgOut, waste, total }) => ({
             closed,
@@ -281,6 +312,15 @@ export async function handle(req, store, setup) {
             kgOut,
             waste,
             total,
+          })),
+          Stock: c.data.Stock.map(({ id, name, qty, cost, base }) => ({
+            id,
+            name,
+            qty,
+            cost,
+            base,
+            type:
+              c.data.Masters.find((master) => master.id === id)?.type || "Other",
           })),
         };
     }

@@ -1,5 +1,14 @@
 import { handle } from "./src/service.js";
-import { position, price, removeLegacyBajra } from "./src/model.js";
+import {
+  position,
+  price,
+  removeLegacyBajra,
+  periodRange,
+  profitAndLoss,
+  stockValue,
+  vehicleReport,
+  vehicleType,
+} from "./src/model.js";
 import assert from "node:assert/strict";
 let row,
   cookie = "",
@@ -314,3 +323,384 @@ await post("Masters", { action: "Delete master", id: unusedTruck.id });
 assert.equal(d.Masters.some((m) => m.id === unusedTruck.id), false);
 console.log("Master permissions, deletion and clear errors passed");
 function roundTo(value) { return Math.round((value + Number.EPSILON) * 100) / 100; }
+
+// Phase 1 reporting: period filters, profit and loss, stock split, fleet report.
+row = undefined; cookie = ""; d = {};
+await call("setup", "", { key: "setup", ...user("owner") });
+await post("Clients", { name: "Reports Mill", mode: "Local", ...user("report-owner") });
+await call("login", "", user("report-owner"));
+
+const monthRange = periodRange("month", "2026-12-18", "2026-12-05");
+assert.deepEqual([monthRange.preset, monthRange.from, monthRange.to], ["month", "2026-12-01", "2026-12-18"]);
+assert.deepEqual(
+  [periodRange("3m", "2026-12-18").from, periodRange("3m", "2026-12-18").to],
+  ["2026-10-01", "2026-12-18"],
+);
+assert.deepEqual(
+  [periodRange("6m", "2026-12-18").from, periodRange("6m", "2026-12-18").to],
+  ["2026-07-01", "2026-12-18"],
+);
+const customRange = periodRange("range", "2026-12-18", "2026-11-10");
+assert.deepEqual([customRange.from, customRange.to], ["2026-11-10", "2026-12-18"]);
+assert.equal(periodRange("range", "2026-12-18", "2027-01-01").from, "2026-12-01");
+assert.equal(periodRange("bogus", "2026-12-18").preset, "month");
+assert.equal(vehicleType("Repairs"), "Maintenance");
+assert.equal(vehicleType("Diesel"), "Diesel");
+assert.equal(vehicleType("Unknown category"), "Other");
+
+const books = {
+  Sales: [
+    { date: "2026-12-05", total: 10000, cost: 6000, paid: 7000, customer: "Alpha" },
+    { date: "2026-12-12", total: 5000, cost: 3000, paid: 5000, customer: "Beta" },
+    { date: "2026-11-20", total: 8000, cost: 4000, paid: 8000, customer: "Alpha" },
+    { date: "2026-10-02", total: 2000, cost: 1000, paid: 0, customer: "Gamma" },
+    { date: "2027-01-04", total: 99000, cost: 9000, paid: 0, customer: "Future" },
+  ],
+  Employees: [
+    { date: "2026-10-01", amount: 2000 },
+    { date: "2026-11-01", amount: 2000 },
+    { date: "2026-12-01", amount: 2000 },
+  ],
+  Expenses: [
+    { date: "2026-09-01", type: "Fixed", name: "Rent", amount: 1500, until: "2026-12" },
+    { date: "2026-12-10", type: "Extra", name: "Repair", amount: 400 },
+    { date: "2026-11-10", type: "Extra", name: "Repair", amount: 300 },
+  ],
+  Vehicles: [
+    { date: "2026-12-08", type: "Diesel", name: "Truck", amount: 1200, litres: 10, distance: 80 },
+    { date: "2026-12-09", type: "Repairs", name: "Truck", amount: 500 },
+    { date: "2026-11-05", type: "Diesel", name: "Truck", amount: 3000, litres: 20, distance: 140 },
+  ],
+};
+const december = profitAndLoss(books, monthRange);
+assert.equal(december.range.from, "2026-12-01");
+assert.equal(december.sales.length, 2);
+assert.equal(december.revenue, 15000);
+assert.equal(december.cogs, 9000);
+assert.equal(december.grossProfit, 6000);
+assert.equal(december.grossMargin, 40);
+assert.equal(december.salaries, 6000);
+assert.equal(december.recurring, 1500);
+assert.equal(december.extra, 400);
+assert.equal(december.expenses, 1900);
+assert.equal(december.vehicles, 1700);
+assert.equal(december.budget, 9600);
+assert.equal(december.netProfit, -3600);
+assert.equal(december.netMargin, -24);
+assert.equal(december.outstanding, 5000);
+assert.equal(december.months.length, 1);
+assert.equal(december.topParties[0].name, "Alpha");
+assert.equal(december.topParties[0].grossProfit, 4000);
+assert.equal(december.topParties[1].name, "Beta");
+assert.equal(december.topExpenses[0].label, "Salaries");
+assert.ok(december.topExpenses.some((item) => item.label === "Maintenance / repairs"));
+assert.ok(december.topExpenses.every((item) => item.share >= 0 && item.share <= 100));
+
+const quarter = profitAndLoss(books, periodRange("3m", "2026-12-18"));
+assert.deepEqual(quarter.months.map((month) => month.key), ["2026-10", "2026-11", "2026-12"]);
+assert.equal(quarter.revenue, 25000);
+assert.equal(quarter.cogs, 14000);
+assert.equal(quarter.salaries, 12000);
+assert.equal(quarter.recurring, 4500);
+assert.equal(quarter.extra, 700);
+assert.equal(quarter.vehicles, 4700);
+assert.equal(quarter.netProfit, -10900);
+assert.equal(quarter.months[0].netProfit, -2500);
+assert.equal(quarter.months[1].netProfit, -4800);
+assert.equal(quarter.months[2].netProfit, -3600);
+assert.equal(quarter.months[0].from, "2026-10-01");
+assert.equal(quarter.months[2].to, "2026-12-18");
+
+const stock = stockValue({
+  Masters: [
+    { id: "1", type: "Product" },
+    { id: "2", type: "Raw" },
+    { id: "3", type: "Bag" },
+    { id: "4", type: "Vehicle" },
+  ],
+  Stock: [
+    { id: "1", name: "Atta 26KG", qty: 10, cost: 30 },
+    { id: "2", name: "Wheat", qty: 100, cost: 20 },
+    { id: "3", name: "Bag 26KG", qty: 50, cost: 2 },
+    { id: "4", name: "Truck", qty: 2, cost: 100 },
+    { id: "1", name: "Empty pack", qty: 0, cost: 99 },
+    { id: "5", name: "Inline type", qty: 3, cost: 10, type: "Product" },
+  ],
+});
+assert.equal(stock.finished, 330);
+assert.equal(stock.raw, 2000);
+assert.equal(stock.packing, 100);
+assert.equal(stock.other, 200);
+assert.equal(stock.total, 2630);
+assert.equal(stock.items.length, 5);
+assert.equal(stock.items[0].name, "Wheat");
+assert.equal(stock.items[0].category, "Raw material");
+
+const fleet = vehicleReport(books.Vehicles, monthRange);
+assert.equal(fleet.entries.length, 2);
+assert.equal(fleet.total, 1700);
+assert.deepEqual(fleet.categories.map((row) => row.type), ["Diesel", "Maintenance"]);
+assert.equal(fleet.categories[0].share, 70.59);
+assert.equal(fleet.categories[1].amount, 500);
+assert.equal(fleet.vehicles.length, 1);
+assert.equal(fleet.vehicles[0].name, "Truck");
+assert.equal(fleet.vehicles[0].amount, 1700);
+assert.equal(fleet.vehicles[0].kmpl, 8);
+assert.equal(fleet.litres, 10);
+assert.equal(fleet.distance, 80);
+assert.equal(fleet.kmpl, 8);
+const allFleet = vehicleReport(books.Vehicles);
+assert.equal(allFleet.total, 4700);
+assert.equal(allFleet.categories.find((row) => row.type === "Maintenance").amount, 500);
+
+assert.ok(Array.isArray(d.summary.Sales));
+assert.ok(Array.isArray(d.summary.Stock));
+await post("Users", { ...user("reports-reader"), rights: { Reports: "Read" } });
+await post("Users", { ...user("stock-reader"), rights: { Stock: "Read" } });
+await call("login", "", user("reports-reader"));
+assert.ok(d.summary && Array.isArray(d.summary.Expenses));
+assert.equal(d.Stock, undefined);
+await call("login", "", user("stock-reader"));
+assert.ok(Array.isArray(d.Stock));
+assert.equal(d.summary, undefined);
+console.log("Period filters, P&L, stock split and fleet report passed");
+
+// Phase 2 operational controls.
+import { init, apply as applyDirect, lowStock, employeeActiveInMonth } from "./src/model.js";
+row = undefined; cookie = ""; d = {};
+await call("setup", "", { key: "setup", ...user("owner") });
+await post("Clients", { name: "Phase Two Mill", mode: "Local", ...user("phase2-owner") });
+await call("login", "", user("phase2-owner"));
+await post("Business", {
+  gstin: "24abcde1234f1z5",
+  state: "Gujarat",
+  address: "Plot 12, GIDC",
+  fssai: "10024031000001",
+  invoicePrefix: "kd",
+});
+await post("Masters", { type: "Supplier", name: "GST Supplier", amount: 0, paymentDays: 15, gstin: "24aaacs1234f1z5", state: "Gujarat" });
+const p2Supplier = d.Masters.find((m) => m.name === "GST Supplier").id;
+await post("Masters", { type: "Customer", name: "GST Client", amount: 0, gstin: "24aaacs1234f1z5", state: "Gujarat", creditDays: 15, creditLimit: 10000 });
+const p2Customer = d.Masters.find((m) => m.name === "GST Client").id;
+await post("Masters", { id: "7", gst: 5, hsn: "11010010", shelfLife: 30, reorder: 20 });
+await post("Masters", { id: "8", gst: 5, hsn: "23099010", shelfLife: 45, reorder: 50 });
+await post("Masters", { id: "10", qty: 1000, amount: 2 });
+await post("Purchase", { supplier: p2Supplier, item: "0", rate: 20, tons: 2, commission: 100, freight: 0, hamali: 0 });
+const p2Purchase = d.Purchase[0];
+await post("Purchase", { action: "Receive", id: p2Purchase.id, tons: 1, deductKg: 100, extra: 50 });
+const p2Receipt = d.Purchase[0];
+const p2Lot = d.Lots.find((lot) => lot.id === p2Receipt.receipts.at(-1).lotId);
+assert.equal(p2Lot.kg, 900);
+assert.equal(p2Lot.grossKg, 1000);
+assert.equal(p2Lot.deductionKg, 100);
+assert.equal(p2Receipt.kg, 900);
+assert.equal(p2Receipt.received, null);
+assert.equal(d.Stock.find((s) => s.id === "0").qty, 900);
+const p2PoTotal = p2Receipt.total;
+await post("Purchase", { action: "Pay supplier", id: p2Purchase.id, payAmount: 500, mode: "NEFT", ref: "NEFT-1" });
+assert.equal(d.Purchase[0].paid, 500);
+await post("Purchase", { action: "Pay supplier", id: p2Purchase.id, payAmount: p2PoTotal, mode: "NEFT" }, true);
+await post("Purchase", { action: "Reject receipt", id: p2Purchase.id, receiptId: p2Lot.id, reason: "Moisture above tolerance" });
+assert.equal(d.Lots.find((lot) => lot.id === p2Lot.id).status, "Rejected");
+assert.equal(d.Lots.find((lot) => lot.id === p2Lot.id).remaining, 0);
+assert.equal(d.Purchase[0].kg, 0);
+assert.equal(d.Purchase[0].received, null);
+assert.equal(d.Stock.find((s) => s.id === "0").qty, 0);
+await post("Purchase", { action: "Reject receipt", id: p2Purchase.id, receiptId: p2Lot.id, reason: "Again" }, true);
+// Receive the replacement cleanly and release it.
+await post("Purchase", { action: "Receive", id: p2Purchase.id, tons: 2, extra: 0 });
+const p2Lot2 = d.Lots.find((lot) => lot.item === "0" && lot.remaining === 2000);
+await post("Quality", { lot: p2Lot2.id, result: "PASS", moisture: 11, foreignMatter: 0.2, damaged: 1, actor: "Lab", reviewer: "QA" });
+assert.equal(p2Lot2.kg, 2000);
+
+// Finished lots, expiry/FEFO, tax invoice, credit limit and stock ledger.
+await post("Mill", { item: "0", lot: p2Lot2.id, name: "Phase 2 run A", workers: 1, kg: 500, start: "2026-12-18T08:00" });
+await post("Mill", { action: "Complete", id: d.Mill[0].id, end: "2026-12-18T10:00", units: 0, diesel: 0, extra: 0, lines: [{ product: "7", bag: "10", count: 100 }] });
+const fgA = d.FinishedLots.find((lot) => lot.batchName === "Phase 2 run A");
+assert.equal(fgA.kg, 500);
+assert.equal(fgA.productName, "KachchhDhara Atta 05KG");
+assert.ok(fgA.expiry);
+assert.ok(d.StockLedger.some((entry) => entry.type === "Production output" && entry.ref === "Phase 2 run A"));
+const fgBefore = sumQty(d.FinishedLots);
+await post("Sales", {
+  customer: p2Customer,
+  item: "7",
+  rate: 50,
+  count: 10,
+  discount: 100,
+  paid: 0,
+  due: "2099-01-01",
+});
+const taxSale = d.Sales[0];
+assert.equal(taxSale.taxable, 2400);
+assert.equal(taxSale.cgst, 60);
+assert.equal(taxSale.sgst, 60);
+assert.equal(taxSale.igst, 0);
+assert.equal(taxSale.tax, 120);
+assert.equal(taxSale.total, 2520);
+assert.equal(taxSale.taxType, "CGST/SGST");
+assert.equal(taxSale.invoiceNo, "KD-0001");
+assert.equal(taxSale.lines[0].lots.length, 1);
+assert.equal(taxSale.lines[0].lots[0].name, fgA.name);
+assert.equal(sumQty(d.FinishedLots), fgBefore - 50);
+assert.equal(d.StockLedger.filter((entry) => entry.type === "Sale" && entry.ref === "Invoice #1").length, 1);
+assert.equal(d.StockLedger.find((entry) => entry.type === "Sale").qty, -50);
+const creditFail = await post("Sales", {
+  customer: p2Customer,
+  item: "7",
+  rate: 50,
+  count: 40,
+  discount: 0,
+  paid: 0,
+  due: "2099-01-01",
+}, true);
+assert.match(creditFail.error, /credit limit/i);
+await post("Masters", { type: "Customer", name: "Overdue Client", amount: 0 });
+const overdueCustomer = d.Masters.find((m) => m.name === "Overdue Client").id;
+await post("Sales", { customer: overdueCustomer, item: "7", rate: 50, count: 4, discount: 0, paid: 0, due: "2020-01-01" });
+const overdueFail = await post("Sales", { customer: overdueCustomer, item: "7", rate: 50, count: 4, discount: 0, paid: 0, due: "2099-01-01" }, true);
+assert.match(overdueFail.error, /overdue/i);
+// Direct FEFO: earlier expiry is consumed first regardless of insertion order.
+const fefo = init();
+fefo.Masters.find((m) => m.id === "7").gst = 0;
+fefo.Masters.find((m) => m.id === "7").shelfLife = 10;
+fefo.Masters.find((m) => m.id === "10").amount = 2;
+fefo.Masters.push({ id: "c1", type: "Customer", name: "FEFO Client", amount: 0 });
+fefo.Stock.push({ id: "10", name: "05KG", qty: 10, cost: 2, base: 2 });
+fefo.FinishedLots.push(
+  { id: "later", name: "FG-LATER", product: "7", productName: "KachchhDhara Atta 05KG", batchName: "B", date: "2026-12-19", kg: 100, remaining: 100, cost: 10, expiry: "2027-02-01" },
+  { id: "earlier", name: "FG-EARLIER", product: "7", productName: "KachchhDhara Atta 05KG", batchName: "B", date: "2026-12-18", kg: 100, remaining: 100, cost: 10, expiry: "2027-01-01" },
+);
+fefo.Stock.push({ id: "7", name: "KachchhDhara Atta 05KG", qty: 200, cost: 10, base: 10 });
+applyDirect(fefo, "Sales", undefined, { customer: "c1", item: "7", rate: 20, count: 4, discount: 0, paid: 80, mode: "Cash" }, "fefo-sale", "2026-12-20");
+const fefoLots = fefo.Sales[0].lines[0].lots;
+assert.equal(fefoLots.length, 1);
+assert.equal(fefoLots[0].name, "FG-EARLIER");
+assert.equal(fefo.FinishedLots.find((lot) => lot.id === "earlier").remaining, 80);
+assert.equal(fefo.FinishedLots.find((lot) => lot.id === "later").remaining, 100);
+
+// Quotations to order, advances, invoice and cancellation.
+await post("Quotations", { customer: p2Customer, lines: [{ item: "7", count: 20, rate: 50, discount: 0 }], validUntil: "2027-01-15", notes: "Test quote" });
+let quote = d.Quotations[0];
+assert.equal(quote.stage, "Quotation");
+assert.equal(quote.taxable, 5000);
+assert.equal(quote.tax, 250);
+assert.equal(quote.total, 5250);
+await post("Quotations", { action: "Convert to order", id: quote.id, advance: 1000, mode: "UPI", ref: "ADV-1" });
+quote = d.Quotations.find((item) => item.id === quote.id);
+assert.equal(quote.stage, "Order");
+assert.equal(quote.advance, 1000);
+await post("Quotations", { action: "Record advance", id: quote.id, advance: 500, mode: "Cash" });
+quote = d.Quotations.find((item) => item.id === quote.id);
+assert.equal(quote.advance, 1500);
+await post("Quotations", { action: "Create invoice", id: quote.id, due: "2099-02-01" });
+quote = d.Quotations.find((item) => item.id === quote.id);
+assert.equal(quote.stage, "Invoiced");
+const orderSale = d.Sales.find((sale) => sale.quotation === quote.number);
+assert.ok(orderSale);
+assert.equal(orderSale.paid, 1500);
+assert.equal(orderSale.total, 5250);
+assert.equal(orderSale.sourceDocument, `Quotation #${quote.number}`);
+await post("Quotations", { action: "Cancel document", id: orderSale.quotation === quote.number ? orderSale.id : "", reason: "x" }, true).catch(() => {});
+await post("Quotations", { customer: p2Customer, lines: [{ item: "7", count: 2, rate: 50, discount: 0 }] });
+const secondQuote = d.Quotations[0];
+await post("Quotations", { action: "Cancel document", id: secondQuote.id, reason: "Customer declined" });
+assert.equal(d.Quotations[0].stage, "Cancelled");
+await post("Quotations", { action: "Convert to order", id: secondQuote.id, advance: 0 }, true);
+
+// Stock adjustment, low-stock alert and masters deactivate/reactivate.
+await post("Stock", { item: "10", adjustment: "Write-off", qty: 10, reason: "Damaged bags" });
+assert.equal(d.Stock.find((s) => s.id === "10").qty, 890);
+assert.ok(d.StockLedger.some((entry) => entry.type === "Write-off" && entry.ref === "Damaged bags"));
+await post("Stock", { item: "10", adjustment: "Add stock", qty: 5, cost: 3, reason: "Count correction" });
+assert.equal(d.Stock.find((s) => s.id === "10").qty, 895);
+await post("Masters", { id: "7", reorder: 100000 });
+assert.ok(lowStock(d).some((item) => item.id === "7"));
+await post("Masters", { action: "Deactivate master", id: p2Customer });
+assert.equal(d.Masters.find((m) => m.id === p2Customer).active, false);
+const inactiveFail = await post("Quotations", { customer: p2Customer, lines: [{ item: "7", count: 1, rate: 50, discount: 0 }] }, true);
+assert.match(inactiveFail.error, /deactivated/i);
+await post("Masters", { action: "Reactivate master", id: p2Customer });
+assert.equal(d.Masters.find((m) => m.id === p2Customer).active, true);
+
+// Expense categories, voucher and paid/unpaid tracking.
+await post("Expenses", { name: "Shop rent", category: "Rent", type: "Fixed", until: "2026-12", amount: 12000, paidStatus: "Unpaid" });
+let expense = d.Expenses[0];
+assert.equal(expense.category, "Rent");
+assert.equal(expense.paid, 0);
+assert.match(expense.voucher, /^EXP-\d{4}$/);
+await post("Expenses", { action: "Mark paid", id: expense.id, paidOn: "2026-12-19" });
+expense = d.Expenses.find((item) => item.id === expense.id);
+assert.equal(expense.paid, 12000);
+assert.equal(expense.paidOn, "2026-12-19");
+await post("Expenses", { action: "Mark unpaid", id: expense.id });
+expense = d.Expenses.find((item) => item.id === expense.id);
+assert.equal(expense.paid, 0);
+await post("Expenses", { name: "Bad category", category: "Nope", type: "Fixed", amount: 10 }, true);
+
+// Employees exit/active, salary commitments and payroll basics.
+await post("Employees", { name: "Active Worker", job: "Miller", phone: "123", amount: 10000 });
+await post("Employees", { name: "Exited Worker", job: "Helper", phone: "456", amount: 8000 });
+const activeWorker = d.Employees.find((employee) => employee.name === "Active Worker");
+const exitedWorker = d.Employees.find((employee) => employee.name === "Exited Worker");
+await post("Employees", { action: "Record exit", id: exitedWorker.id, exit: "2026-11-30", exitReason: "Left" });
+assert.equal(d.Employees.find((employee) => employee.id === exitedWorker.id).active, false);
+assert.equal(d.Employees.find((employee) => employee.id === exitedWorker.id).exit, "2026-11-30");
+assert.equal(employeeActiveInMonth({ exit: "2026-11-30" }, "2026-11"), true);
+assert.equal(employeeActiveInMonth({ exit: "2026-11-30" }, "2026-12"), false);
+const p2Position = position(d, "2026-12-20");
+assert.equal(p2Position.salary, 10000);
+const p2Books = profitAndLoss(d, periodRange("month", "2026-12-20"));
+assert.equal(p2Books.salaries, 10000);
+await post("Employees", { action: "Pay salary", employee: activeWorker.id, month: todayMonth(), amount: 10000, note: "December" });
+assert.equal(d.Payroll.length, 1);
+await post("Employees", { action: "Pay salary", employee: activeWorker.id, month: todayMonth(), amount: 10000 }, true);
+await post("Employees", { action: "Reactivate", id: exitedWorker.id });
+assert.equal(d.Employees.find((employee) => employee.id === exitedWorker.id).active, true);
+assert.equal(d.Employees.find((employee) => employee.id === exitedWorker.id).exit, "");
+
+// Maintenance register.
+await post("Maintenance", { asset: "Truck 1", type: "Service", dueDate: "2026-12-25", cost: 3000, vendor: "Local garage", note: "Oil change" });
+const job = d.Maintenance[0];
+assert.equal(job.status, "Open");
+await post("Maintenance", { action: "Complete", id: job.id, completed: "2026-12-20", cost: 3200, note: "Done" });
+assert.equal(d.Maintenance[0].status, "Completed");
+assert.equal(d.Maintenance[0].cost, 3200);
+await post("Maintenance", { action: "Complete", id: job.id }, true).catch(() => {});
+await post("Maintenance", { asset: "Truck 1", type: "Unknown" }, true);
+
+// New module permissions and read shapes.
+await post("Users", { ...user("quote-writer"), rights: { Quotations: "Write" } });
+await call("login", "", user("quote-writer"));
+assert.ok(Array.isArray(d.Quotations));
+assert.equal(d.Sales, undefined);
+assert.ok(d.Masters.some((m) => m.type === "Customer"));
+assert.ok(d.Masters.some((m) => m.type === "Product"));
+await post("Quotations", { customer: p2Customer, lines: [{ item: "7", count: 1, rate: 50, discount: 0 }] });
+await post("Sales", { customer: p2Customer, item: "7", rate: 50, count: 1, paid: 50, mode: "Cash" }, true);
+await call("login", "", user("phase2-owner"));
+await post("Users", { ...user("expense-writer"), rights: { Expenses: "Write" } });
+await call("login", "", user("expense-writer"));
+assert.ok(d.Masters.some((m) => m.type === "Expense"));
+assert.ok(Array.isArray(d.Expenses));
+await post("Expenses", { name: "Staff expense", category: "Office", type: "Extra", amount: 250, paidStatus: "Paid" });
+await call("login", "", user("phase2-owner"));
+await post("Users", { ...user("employee-reader"), rights: { Employees: "Read" } });
+await call("login", "", user("employee-reader"));
+assert.ok(Array.isArray(d.Employees));
+assert.ok(Array.isArray(d.Payroll));
+assert.equal(d.Business, undefined);
+await call("login", "", user("phase2-owner"));
+await post("Users", { ...user("stock-reader-two"), rights: { Stock: "Read" } });
+await call("login", "", user("stock-reader-two"));
+assert.ok(d.Masters.some((m) => m.type === "Product" && m.reorder === 100000));
+assert.ok(Array.isArray(d.FinishedLots));
+assert.ok(Array.isArray(d.StockLedger));
+console.log("Phase 2 lots, GST, quotations, controls, payroll and maintenance passed");
+
+function sumQty(lots) {
+  return Math.round(lots.reduce((total, lot) => total + (lot.remaining || 0), 0) * 1000000) / 1000000;
+}
+function todayMonth() {
+  return new Date(Date.now() + 19800000).toISOString().slice(0, 7);
+}

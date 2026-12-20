@@ -6,11 +6,14 @@ export const modules = [
   "Stock",
   "Mill",
   "Sales",
+  "Quotations",
   "Dispatch",
   "Vehicles",
+  "Maintenance",
   "Employees",
   "Expenses",
   "Plant position",
+  "Reports",
 ];
 export const products = [
   "Wheat 30KG",
@@ -37,6 +40,9 @@ const defaultMasters = [
     name: size + "KG",
     amount: 0,
   })),
+  ...["Rent", "Electricity", "Repairs", "Transport", "Office", "Professional fees", "Commission", "Other"].map(
+    (name, i) => ({ id: String(20 + i), type: "Expense", name, amount: 0 }),
+  ),
 ];
 export const init = () => ({
   Masters: defaultMasters.map((master) => ({ ...master })),
@@ -48,8 +54,20 @@ export const init = () => ({
   Sales: [],
   Dispatch: [],
   Vehicles: [],
+  Maintenance: [],
   Employees: [],
   Expenses: [],
+  Payroll: [],
+  Quotations: [],
+  FinishedLots: [],
+  StockLedger: [],
+  Business: {
+    gstin: "",
+    state: "",
+    address: "",
+    fssai: "",
+    invoicePrefix: "INV",
+  },
 });
 export function removeLegacyBajra(data) {
   const master = data.Masters?.find(
@@ -66,6 +84,25 @@ export function removeLegacyBajra(data) {
   return true;
 }
 export const round = (x) => Math.round((x + Number.EPSILON) * 100) / 100;
+const addDays = (date, days) => {
+  const base = Date.parse(date + "T00:00:00Z");
+  return Number.isFinite(base)
+    ? new Date(base + days * 86400000).toISOString().slice(0, 10)
+    : date;
+};
+export const employeeActiveInMonth = (row, monthKey) =>
+  !row?.exit || String(row.exit).slice(0, 7) >= monthKey;
+export function lowStock(d = {}) {
+  return (d.Masters || [])
+    .filter((m) => ["Raw", "Product", "Bag"].includes(m.type) && Number(m.reorder) > 0)
+    .map((m) => {
+      const item = (d.Stock || []).find((s) => s.id === m.id),
+        qty = round(item?.qty || 0),
+        unit = m.type === "Bag" ? "pcs" : "kg";
+      return { id: m.id, name: m.name, type: m.type, qty, unit, reorder: Number(m.reorder), low: qty <= Number(m.reorder) };
+    })
+    .filter((item) => item.low);
+}
 export const sum = (a, f) => round(a.reduce((s, x) => s + f(x), 0));
 export const price = (cost, m) => round(cost / (1 - m / 100));
 export const rate = (d, id) => d.Masters.find((x) => x.id === id)?.amount || 0;
@@ -89,12 +126,17 @@ export function apply(d, k, a, x, id, date) {
     Customer: "customer",
     Supplier: "supplier",
     Vehicle: "vehicle",
+    Expense: "expense category",
   };
   const master = (i, t) => {
     const m = find("Masters", i);
     const label = masterTypes[t] || t.toLowerCase();
+    if (m?.type === t && m.active === false)
+      throw Error(
+        `${label[0].toUpperCase() + label.slice(1)} "${m.name}" is deactivated. Reactivate it in Masters before using it.`,
+      );
     if (m?.type !== t) {
-      const available = d.Masters.some((item) => item.type === t);
+      const available = d.Masters.some((item) => item.type === t && item.active !== false);
       if (!available)
         throw Error(
           `No ${label} is set up yet. Add a ${label} in Masters first, then try again.`,
@@ -107,11 +149,45 @@ export function apply(d, k, a, x, id, date) {
     }
     return m;
   };
+  const applyExtras = (target, creating = false) => {
+    for (const key of ["gstin", "state", "phone", "address", "hsn"]) {
+      if (creating || x[key] !== undefined)
+        target[key] = String(x[key] ?? "").trim();
+      }
+    if (target.gstin) target.gstin = target.gstin.toUpperCase();
+    for (const key of ["creditDays", "creditLimit", "paymentDays", "gst", "mrp", "shelfLife", "reorder"]) {
+      if (creating || x[key] !== undefined)
+        target[key] = x[key] === "" || x[key] == null ? 0 : n(x[key], 0, `Enter ${key} as zero or more.`);
+    }
+    check(!(target.gst > 100), "GST rate must be between 0 and 100%.");
+    check(!(target.gstin && target.gstin.length > 20), "GSTIN is too long.");
+    check(!(target.state && target.state.length > 60), "State name is too long.");
+    check(!(target.hsn && target.hsn.length > 20), "HSN code is too long.");
+  };
+  if (k === "Business") {
+    d.Business ||= {};
+    const gstin = String(x.gstin ?? d.Business.gstin ?? "").trim().toUpperCase();
+    check(!gstin || /^[0-9A-Z]{15}$/.test(gstin), "GSTIN must be 15 letters or numbers.");
+    d.Business = {
+      gstin,
+      state: String(x.state ?? "").trim(),
+      address: String(x.address ?? "").trim(),
+      fssai: String(x.fssai ?? "").trim(),
+      invoicePrefix: String(x.invoicePrefix || "INV").trim().toUpperCase() || "INV",
+    };
+    return;
+  }
   const list = d[k],
     old = list.find((r) => r.id === x.id);
   const add = (v) => list.unshift({ ...v, id, date });
   d.Lots ||= [];
   d.Quality ||= [];
+  d.FinishedLots ||= [];
+  d.StockLedger ||= [];
+  d.Payroll ||= [];
+  d.Quotations ||= [];
+  d.Maintenance ||= [];
+  d.Business ||= {};
   function consumeRaw(item, kg, preferredLot) {
     const material = find("Masters", item)?.name || "selected raw material";
     const lots = d.Lots
@@ -204,6 +280,49 @@ export function apply(d, k, a, x, id, date) {
     s.qty = total;
     return s.cost;
   }
+  function ledger(item, qty, type, ref, note = "") {
+    const name =
+      find("Masters", item)?.name || find("Stock", item)?.name || item;
+    d.StockLedger.unshift({
+      id: `${id}-L${d.StockLedger.length + 1}`,
+      date,
+      item,
+      name,
+      qty: round(qty),
+      type,
+      ref,
+      note,
+    });
+  }
+  function consumeFinished(item, kg) {
+    const product = find("Masters", item)?.name || "product",
+      lots = d.FinishedLots
+        .filter((lot) => lot.product === item && lot.remaining > 0)
+        .sort((a, b) => {
+          const ax = a.expiry || "9999-12-31",
+            bx = b.expiry || "9999-12-31";
+          return ax.localeCompare(bx) || String(a.date).localeCompare(String(b.date));
+        }),
+      used = [];
+    let left = kg;
+    for (const lot of lots) {
+      if (left <= 0) break;
+      const take = Math.min(lot.remaining, left);
+      if (take > 0) {
+        lot.remaining = round(lot.remaining - take);
+        used.push({
+          lot: lot.id,
+          name: lot.name,
+          kg: round(take),
+          cost: lot.cost,
+          expiry: lot.expiry || "",
+          batch: lot.batchName || "",
+        });
+        left = round(left - take);
+      }
+    }
+    return used;
+  }
   if (k === "Masters") {
     if (a === "Delete master") {
       check(old, "Select a master to delete.");
@@ -250,29 +369,49 @@ export function apply(d, k, a, x, id, date) {
         throw Error(
           `${old.name} is linked to an undelivered dispatch. Complete the delivery before deleting this vehicle.`,
         );
+      if (
+        old.type === "Expense" &&
+        (d.Expenses || []).some((expense) => expense.category === old.name)
+      )
+        throw Error(
+          `${old.name} is used by recorded expenses. Keep it deactivated instead of deleting it.`,
+        );
       if (inStock) d.Stock = d.Stock.filter((s) => s.id !== old.id);
       d.Masters = d.Masters.filter((m) => m.id !== old.id);
       return;
     }
+    if (a === "Deactivate master" || a === "Reactivate master") {
+      check(old, "Select a master to update.");
+      old.active = a === "Reactivate master";
+      return;
+    }
     const { type, name } = x;
     if (old) {
+      applyExtras(old);
       if (old.type === "Raw" || type === "Raw") {
         old.amount = 0;
         return;
       }
-      const amount = n(x.amount, 0, "Enter a rate or value of zero or more.");
+      const amount = n(
+        x.amount ?? old.amount ?? 0,
+        0,
+        "Enter a rate or value of zero or more.",
+      );
       check(old.id !== "4" || amount < 100, "Default margin must be below 100%.");
       old.amount = amount;
       if (old.type === "Bag") {
         const qty = n(x.qty || 0, 0, "Enter empty bags to add (zero or more).");
         check(Number.isInteger(qty), "Add empty bags in whole pieces only (no decimals).");
-        if (qty) stock(old.id, qty, amount);
+        if (qty) {
+          stock(old.id, qty, amount);
+          ledger(old.id, qty, "Bag purchase", "Masters update", "Empty bags added");
+        }
       }
       return;
     }
     const trimmedName = typeof name === "string" ? name.trim() : "";
     check(
-      ["Raw", "Bag", "Vehicle", "Supplier", "Customer", "Product"].includes(
+      ["Raw", "Bag", "Vehicle", "Supplier", "Customer", "Product", "Expense"].includes(
         type,
       ),
       "Choose a master category from the list.",
@@ -285,23 +424,31 @@ export function apply(d, k, a, x, id, date) {
       `A master named "${trimmedName}" already exists. Use a different name.`,
     );
     const amount =
-      type === "Raw"
+      type === "Raw" || type === "Expense"
         ? 0
-        : n(x.amount, 0, "Enter a rate or value of zero or more.");
+        : n(x.amount ?? 0, 0, "Enter a rate or value of zero or more.");
     if (["Bag", "Product"].includes(type))
       check(
         weight(trimmedName) > 0,
         `Name must end with a pack weight, e.g. "${trimmedName} 30KG".`,
       );
-    add({ type, name: trimmedName, amount });
+    const record = { type, name: trimmedName, amount, active: true };
+    applyExtras(record, true);
+    add(record);
   } else if (k === "Purchase") {
     if (a === "Receive") {
       check(old, "Purchase order not found. Refresh and try again.");
       check(!old.received, "This purchase order is already fully received.");
-      const kg = round(pos(x.tons, "Enter received tonnes greater than zero.") * 1000),
+      const grossKg = round(pos(x.tons, "Enter received tonnes greater than zero.") * 1000),
+        deductKg = n(x.deductKg || 0, 0, "Acceptance deduction must be zero or more."),
         orderedKg = round(old.tons * 1000),
         previousKg = old.kg || 0,
         extra = n(x.extra, 0, "Additional delivery charge must be zero or more.");
+      check(
+        deductKg < grossKg,
+        `Acceptance deduction ${deductKg} kg must be less than the gross received weight ${grossKg} kg.`,
+      );
+      const kg = round(grossKg - deductKg);
       check(
         previousKg + kg <= orderedKg,
         `This receipt is ${kg} kg, but the order has only ${round(orderedKg - previousKg)} kg left to receive. Enter a smaller quantity.`,
@@ -311,10 +458,11 @@ export function apply(d, k, a, x, id, date) {
         : round(old.charges * kg / orderedKg);
       const actual = old.rate + (allocated + extra) / kg;
       stock(old.item, kg, actual, old.rate);
-      const lot = { id, name: `LOT-${String(d.Lots.length + 1).padStart(4, "0")}`, item: old.item, supplier: old.supplier, date, kg, remaining: kg, cost: actual, base: old.rate, status: "On hold" };
+      ledger(old.item, kg, "Purchase receipt", `PO ${old.name}`, `${old.supplier} · ${grossKg} kg gross${deductKg ? ` · ${deductKg} kg deducted` : ""}`);
+      const lot = { id, name: `LOT-${String(d.Lots.length + 1).padStart(4, "0")}`, item: old.item, supplier: old.supplier, date, kg, grossKg, deductionKg: deductKg, remaining: kg, cost: actual, base: old.rate, status: "On hold" };
       d.Lots.push(lot);
       const receipts = old.receipts || [];
-      receipts.push({ id, lot: lot.name, date, kg, extra, allocated, actual, total: round(actual * kg) });
+      receipts.push({ id, lotId: lot.id, lot: lot.name, date, kg, grossKg, deductionKg: deductKg, extra, allocated, actual, total: round(actual * kg) });
       Object.assign(old, {
         received: previousKg + kg === orderedKg ? date : null,
         kg: previousKg + kg,
@@ -324,20 +472,70 @@ export function apply(d, k, a, x, id, date) {
         total: round((old.total || 0) + actual * kg),
         receipts,
       });
-    return;
-    } else
-      add({
-        name: master(x.item, "Raw").name,
-        item: x.item,
-        supplier: master(x.supplier, "Supplier").name,
-        source: x.source,
-        tons: pos(x.tons, "Enter ordered tonnes greater than zero."),
-        rate: pos(x.rate, "Enter purchase price per kg greater than zero."),
-        commission: n(x.commission, 0, "Commission must be zero or more."),
-        freight: n(x.freight, 0, "Delivery charge must be zero or more."),
-        hamali: n(x.hamali, 0, "Hamali must be zero or more."),
-        charges: round(+x.commission + +x.freight + +x.hamali),
+      return;
+    }
+    if (a === "Pay supplier") {
+      check(old, "Purchase order not found. Refresh and try again.");
+      const due = round((old.total || 0) - (old.paid || 0));
+      check(due > 0, "This purchase order is already fully paid.");
+      const amount = n(x.payAmount ?? 0, 0.001, "Enter a payment amount greater than zero.");
+      check(amount <= due, `Payment ₹${amount} is more than the outstanding payable ₹${due}. Enter up to ₹${due}.`);
+      check(["Cash", "Cheque", "NEFT", "RTGS", "UPI", "Card"].includes(x.mode), "Choose a payment method for the supplier payment.");
+      old.paid = round((old.paid || 0) + amount);
+      old.payments ||= [];
+      old.payments.push({ date, paid: amount, mode: x.mode, ref: x.ref, note: "Supplier payment" });
+      return;
+    }
+    if (a === "Reject receipt") {
+      check(old, "Purchase order not found. Refresh and try again.");
+      const receipts = old.receipts || [];
+      const index = receipts.findIndex((receipt) => (receipt.id && receipt.id === x.receiptId) || receipt.lot === x.receiptId);
+      check(index >= 0, "Select a received lot to reject or return.");
+      const receipt = receipts[index];
+      check(!receipt.reversed, "This receipt was already rejected or returned.");
+      const reason = String(x.reason || "").trim();
+      check(reason, "Enter why this receipt is being rejected or returned.");
+      const lot = d.Lots.find((item) => (receipt.lotId && item.id === receipt.lotId) || item.name === receipt.lot);
+      check(lot, "The receipt lot could not be found.");
+      check(lot.remaining === lot.kg, `${lot.name} has already been used in production (${round(lot.kg - lot.remaining)} kg consumed). Rejecting is only allowed for an untouched lot.`);
+      stock(old.item, -lot.remaining);
+      ledger(old.item, -lot.remaining, "Purchase return", lot.name, reason);
+      lot.remaining = 0;
+      lot.status = "Rejected";
+      receipt.reversed = date;
+      receipt.rejectReason = reason;
+      const active = receipts.filter((item) => !item.reversed),
+        kg = round(sum(active, (item) => item.kg || 0)),
+        allocatedCharges = round(sum(active, (item) => item.allocated || 0)),
+        extraTotal = round(sum(active, (item) => item.extra || 0)),
+        total = round(sum(active, (item) => item.total || 0));
+      Object.assign(old, {
+        kg,
+        allocatedCharges,
+        extra: extraTotal,
+        total,
+        actual: kg ? round((old.rate * kg + allocatedCharges + extraTotal) / kg) : old.rate,
+        received: kg && kg >= old.tons * 1000 ? (old.received || date) : null,
+        receipts,
       });
+      return;
+    }
+    const supplier = master(x.supplier, "Supplier");
+    add({
+      name: master(x.item, "Raw").name,
+      item: x.item,
+      supplier: supplier.name,
+      source: x.source,
+      tons: pos(x.tons, "Enter ordered tonnes greater than zero."),
+      rate: pos(x.rate, "Enter purchase price per kg greater than zero."),
+      commission: n(x.commission, 0, "Commission must be zero or more."),
+      freight: n(x.freight, 0, "Delivery charge must be zero or more."),
+      hamali: n(x.hamali, 0, "Hamali must be zero or more."),
+      charges: round(+x.commission + +x.freight + +x.hamali),
+      paid: 0,
+      payments: [],
+      paymentDue: supplier.paymentDays > 0 ? addDays(date, Number(supplier.paymentDays)) : "",
+    });
   } else if (k === "Quality") {
     const lot = find("Lots", x.lot);
     check(
@@ -438,6 +636,27 @@ export function apply(d, k, a, x, id, date) {
         l.cost = bulk / kg + l.bags / l.kg;
         stock(l.product, l.kg, l.cost);
       }
+      d.FinishedLots ||= [];
+      for (const l of lines) {
+        ledger(l.product, l.kg, "Production output", old.name, `${l.count} bags`);
+        const shelf = Number(find("Masters", l.product)?.shelfLife) || 0;
+        d.FinishedLots.unshift({
+          id: `${id}-FG${d.FinishedLots.length + 1}`,
+          name: `FG-${String(d.FinishedLots.length + 1).padStart(4, "0")}`,
+          product: l.product,
+          productName: l.name,
+          batch: old.id,
+          batchName: old.name,
+          date,
+          mfg: date,
+          expiry: shelf ? addDays(date, shelf) : "",
+          kg: l.kg,
+          remaining: l.kg,
+          cost: l.cost,
+          status: "Available",
+        });
+        ledger(l.bag, -l.count, "Bag consumption", old.name, l.name);
+      }
       Object.assign(old, {
         end: x.end,
         pause,
@@ -466,6 +685,7 @@ export function apply(d, k, a, x, id, date) {
           inputs.reduce((total, input) => total + input.kg * input.cost, 0),
         );
       stock(x.item, -kg);
+      ledger(x.item, -kg, "Batch consumption", x.name.trim(), inputs.map((input) => input.name).join(", "));
       add({
         name: x.name,
         start: x.start,
@@ -498,52 +718,139 @@ export function apply(d, k, a, x, id, date) {
       old.payments.push(payment);
       return;
     }
+    const customer = master(x.customer, "Customer");
+    const interState = Boolean(
+      d.Business?.state &&
+        customer.state &&
+        d.Business.state.trim().toLowerCase() !==
+          customer.state.trim().toLowerCase(),
+    );
     const requested = x.lines?.length ? x.lines : [{ item: x.item, count: x.count, rate: x.rate, discount: x.discount }];
     const lines = requested.map((line) => {
       const item = master(line.item, "Product"),
         count = pos(line.count, "Enter the number of bags greater than zero for every product."),
         kg = round(count * weight(item.name));
       check(Number.isInteger(count), "Use whole bags for every sales line.");
+      const rateValue = pos(line.rate, `Enter a selling price greater than zero for ${item.name}.`),
+        discount = n(line.discount, 0, `Discount for ${item.name} must be zero or more.`),
+        taxable = round(kg * rateValue - discount),
+        gst = Math.min(100, Number(item.gst) || 0),
+        tax = round(taxable * gst / 100),
+        cgst = interState ? 0 : round(tax / 2),
+        sgst = interState ? 0 : round(tax - cgst);
       return {
         item: line.item,
         name: item.name,
         count,
         kg,
-        rate: pos(line.rate, `Enter a selling price greater than zero for ${item.name}.`),
-        discount: n(line.discount, 0, `Discount for ${item.name} must be zero or more.`),
+        rate: rateValue,
+        discount,
+        hsn: item.hsn || "",
+        gst,
+        taxable,
+        cgst,
+        sgst,
+        igst: interState ? tax : 0,
+        tax,
       };
     });
     const name = lines.map((line) => line.name).join(", "),
       count = sum(lines, (line) => line.count),
       kg = sum(lines, (line) => line.kg),
       discount = sum(lines, (line) => line.discount),
-      total = round(sum(lines, (line) => line.kg * line.rate - line.discount));
+      taxable = sum(lines, (line) => line.taxable),
+      cgst = sum(lines, (line) => line.cgst),
+      sgst = sum(lines, (line) => line.sgst),
+      igst = sum(lines, (line) => line.igst),
+      tax = round(cgst + sgst + igst),
+      total = round(taxable + tax);
     check(
       paid <= total,
       `Received ₹${paid} is more than the invoice total ₹${total}. Reduce the received amount or check bag count, selling price and discounts.`,
     );
+    const unpaid = round(total - paid);
+    if (unpaid > 0) {
+      const overdue = (d.Sales || []).filter(
+        (sale) =>
+          sale.customer === customer.name &&
+          sale.due &&
+          sale.due < date &&
+          round((sale.total || 0) - (sale.paid || 0)) > 0,
+      );
+      check(
+        !overdue.length,
+        `${customer.name} has ${overdue.length} overdue invoice${overdue.length === 1 ? "" : "s"}. Collect the overdue balance before extending more credit.`,
+      );
+      const limit = Number(customer.creditLimit) || 0;
+      if (limit > 0) {
+        const outstanding = round(
+          sum(
+            (d.Sales || []).filter((sale) => sale.customer === customer.name),
+            (sale) => Math.max(0, round((sale.total || 0) - (sale.paid || 0))),
+          ),
+        );
+        check(
+          outstanding + unpaid <= limit,
+          `${customer.name} has a credit limit of ₹${limit} with ₹${outstanding} already outstanding. This sale would exceed the limit by ₹${round(outstanding + unpaid - limit)}. Collect payment or reduce the credit amount.`,
+        );
+      }
+    }
     let cost = 0;
     const sold = lines.map((line) => {
+      const lots = consumeFinished(line.item, line.kg);
       const lineCost = round(line.kg * stock(line.item, -line.kg));
       cost = round(cost + lineCost);
-      return { ...line, cost: lineCost };
+      return { ...line, cost: lineCost, lots };
     });
+    const number = list.length + 1,
+      prefix = d.Business?.invoicePrefix || "INV",
+      due =
+        x.due ||
+        (Number(customer.creditDays) > 0
+          ? addDays(date, Number(customer.creditDays))
+          : "");
     add({
       name,
-      customer: master(x.customer, "Customer").name,
-      number: list.length + 1,
+      customer: customer.name,
+      customerId: customer.id,
+      customerGstin: customer.gstin || "",
+      customerState: customer.state || "",
+      business: {
+        name: d.name || "",
+        gstin: d.Business?.gstin || "",
+        state: d.Business?.state || "",
+        address: d.Business?.address || "",
+        fssai: d.Business?.fssai || "",
+      },
+      number,
+      invoiceNo: `${prefix}-${String(number).padStart(4, "0")}`,
+      placeOfSupply: customer.state || d.Business?.state || "",
+      taxType: interState ? "IGST" : "CGST/SGST",
       count,
       kg,
       rate: lines[0].rate,
       discount,
+      taxable,
+      cgst,
+      sgst,
+      igst,
+      tax,
       total,
       paid,
       payments: paid ? [payment] : [],
-      due: x.due,
+      due,
       cost,
       lines: sold,
       dispatchStatus: "Pending",
     });
+    for (const line of sold)
+      ledger(
+        line.item,
+        -line.kg,
+        "Sale",
+        `Invoice #${number}`,
+        `${customer.name}${line.lots?.length ? " · " + line.lots.map((lot) => lot.name).join(", ") : ""}`,
+      );
   } else if (k === "Dispatch") {
     if (a === "Deliver") {
       check(old, "Dispatch not found. Refresh and try again.");
@@ -577,7 +884,209 @@ export function apply(d, k, a, x, id, date) {
       kg: sale.kg,
       status: "Ready for gate-out",
     });
-  } else if (k === "Employees")
+  } else if (k === "Quotations") {
+    const paymentModes = ["Cash", "Cheque", "NEFT", "RTGS", "UPI", "Card"];
+    const lineCost = (line) => {
+      const item = master(line.item, "Product"),
+        count = pos(line.count, "Enter the number of bags greater than zero for every product."),
+        kg = round(count * weight(item.name));
+      check(Number.isInteger(count), "Use whole bags for every quotation line.");
+      const rateValue = pos(line.rate, `Enter a selling price greater than zero for ${item.name}.`),
+        discount = n(line.discount, 0, `Discount for ${item.name} must be zero or more.`),
+        taxable = round(kg * rateValue - discount),
+        gst = Math.min(100, Number(item.gst) || 0),
+        tax = round(taxable * gst / 100);
+      return { item: item.id, name: item.name, count, kg, rate: rateValue, discount, hsn: item.hsn || "", gst, taxable, tax };
+    };
+    if (a === "Convert to order") {
+      check(old, "Quotation not found. Refresh and try again.");
+      check(old.stage === "Quotation", "Only an open quotation can be converted to a sales order.");
+      const advance = n(x.advance || 0, 0, "Advance must be zero or more.");
+      check(advance <= old.total, `Advance ₹${advance} cannot exceed the document total ₹${old.total}.`);
+      check(!advance || paymentModes.includes(x.mode), "Choose a payment method for the advance.");
+      if (advance) {
+        old.advance = round(advance);
+        old.advancePayments = [{ date, paid: advance, mode: x.mode, ref: x.ref, note: "Order advance" }];
+      }
+      old.stage = "Order";
+      old.orderDate = date;
+      return;
+    }
+    if (a === "Record advance") {
+      check(old, "Quotation or order not found. Refresh and try again.");
+      check(old.stage === "Order", "Record an advance on a sales order.");
+      const amount = pos(x.advance, "Enter the advance amount greater than zero.");
+      check((old.advance || 0) + amount <= old.total, `Advance cannot exceed the document total ₹${old.total}.`);
+      check(paymentModes.includes(x.mode), "Choose a payment method for the advance.");
+      old.advance = round((old.advance || 0) + amount);
+      old.advancePayments ||= [];
+      old.advancePayments.push({ date, paid: amount, mode: x.mode, ref: x.ref, note: "Order advance" });
+      return;
+    }
+    if (a === "Create invoice") {
+      check(old, "Sales order not found. Refresh and try again.");
+      check(old.stage === "Order", "Convert the quotation to a sales order before creating an invoice.");
+      const customer =
+        find("Masters", old.customerId) ||
+        d.Masters.find((item) => item.type === "Customer" && item.name === old.customer);
+      check(customer, "The customer for this order could not be found.");
+      const advance = round(old.advance || 0),
+        firstPayment = old.advancePayments?.find((payment) => payment.paid > 0),
+        payload = {
+          customer: customer.id,
+          lines: old.lines.map((line) => ({ item: line.item, count: line.count, rate: line.rate, discount: line.discount })),
+          paid: advance,
+          mode: firstPayment?.mode || x.mode,
+          ref: firstPayment?.ref || "Order advance",
+          due: x.due || "",
+        };
+      apply(d, "Sales", undefined, payload, id, date);
+      const sale = d.Sales[0];
+      sale.quotation = old.number;
+      sale.orderAdvance = advance;
+      sale.sourceDocument = `Quotation #${old.number}`;
+      old.stage = "Invoiced";
+      old.invoiceNumber = sale.number;
+      old.invoiceId = sale.id;
+      old.invoicedOn = date;
+      return;
+    }
+    if (a === "Cancel document") {
+      check(old, "Sales document not found. Refresh and try again.");
+      check(old.stage !== "Invoiced", "Invoiced documents cannot be cancelled.");
+      check(old.stage !== "Cancelled", "This document is already cancelled.");
+      const reason = String(x.reason || "").trim();
+      check(reason, "Enter why this quotation or order is cancelled.");
+      old.stage = "Cancelled";
+      old.cancelReason = reason;
+      old.cancelledOn = date;
+      return;
+    }
+    const customer = master(x.customer, "Customer");
+    const interState = Boolean(
+      d.Business?.state &&
+        customer.state &&
+        d.Business.state.trim().toLowerCase() !== customer.state.trim().toLowerCase(),
+    );
+    const requested = x.lines?.length ? x.lines : [{ item: x.item, count: x.count, rate: x.rate, discount: x.discount }];
+    const rawLines = requested.map(lineCost);
+    const lines = rawLines.map((line) => {
+      const cgst = interState ? 0 : round(line.tax / 2),
+        sgst = interState ? 0 : round(line.tax - cgst);
+      return { ...line, cgst, sgst, igst: interState ? line.tax : 0 };
+    });
+    const taxable = sum(lines, (line) => line.taxable),
+      cgst = sum(lines, (line) => line.cgst),
+      sgst = sum(lines, (line) => line.sgst),
+      igst = sum(lines, (line) => line.igst),
+      tax = round(cgst + sgst + igst),
+      validUntil = String(x.validUntil || "").trim();
+    if (validUntil) check(/^\d{4}-\d{2}-\d{2}$/.test(validUntil), "Enter a valid quotation validity date.");
+    add({
+      number: list.length + 1,
+      customer: customer.name,
+      customerId: customer.id,
+      customerGstin: customer.gstin || "",
+      customerState: customer.state || "",
+      placeOfSupply: customer.state || d.Business?.state || "",
+      taxType: interState ? "IGST" : "CGST/SGST",
+      lines,
+      kg: sum(lines, (line) => line.kg),
+      count: sum(lines, (line) => line.count),
+      discount: sum(lines, (line) => line.discount),
+      taxable,
+      cgst,
+      sgst,
+      igst,
+      tax,
+      total: round(taxable + tax),
+      stage: "Quotation",
+      validUntil,
+      notes: String(x.notes || "").trim(),
+      advance: 0,
+      advancePayments: [],
+    });
+  } else if (k === "Stock") {
+    const item = find("Masters", x.item);
+    check(item && ["Raw", "Product", "Bag"].includes(item.type), "Select a stock item from the list.");
+    const qty = pos(x.qty, "Enter a quantity greater than zero.");
+    if (item.type === "Bag") check(Number.isInteger(qty), "Use whole pieces for empty bags.");
+    const mode = ["Write-off", "Add stock"].includes(x.adjustment)
+      ? x.adjustment
+      : ["Write-off", "Add stock"].includes(x.mode)
+        ? x.mode
+        : "Write-off";
+    const reason = String(x.reason || "").trim();
+    check(reason, "Enter a reason for the stock adjustment.");
+    if (mode === "Write-off") {
+      stock(x.item, -qty, 0);
+      ledger(x.item, -qty, "Write-off", reason, String(x.note || "").trim());
+    } else {
+      const cost = x.cost === "" || x.cost == null ? (find("Stock", x.item)?.cost || 0) : n(x.cost, 0, "Enter a cost of zero or more.");
+      stock(x.item, qty, cost, cost);
+      ledger(x.item, qty, "Stock adjustment", reason, String(x.note || "").trim());
+    }
+    return;
+  } else if (k === "Maintenance") {
+    if (a === "Complete") {
+      check(old, "Maintenance job not found. Refresh and try again.");
+      check(old.status !== "Completed", "This maintenance job is already completed.");
+      old.status = "Completed";
+      old.completed = x.completed || date;
+      if (x.cost !== undefined && x.cost !== "") old.cost = n(x.cost, 0, "Enter cost of zero or more.");
+      if (x.note) old.completionNote = String(x.note).trim();
+      return;
+    }
+    const asset = String(x.asset || "").trim();
+    check(asset, "Enter the vehicle, machine or asset.");
+    check(["Service", "Breakdown", "Repair", "Inspection"].includes(x.type), "Choose a maintenance type.");
+    const cost = n(x.cost || 0, 0, "Enter cost of zero or more."),
+      dueDate = String(x.dueDate || "").trim();
+    if (dueDate) check(/^\d{4}-\d{2}-\d{2}$/.test(dueDate), "Enter a valid due date.");
+    add({
+      asset,
+      type: x.type,
+      dueDate,
+      cost,
+      vendor: String(x.vendor || "").trim(),
+      note: String(x.note || "").trim(),
+      status: "Open",
+    });
+  } else if (k === "Employees") {
+    if (a === "Record exit") {
+      check(old, "Employee not found. Refresh and try again.");
+      const exit = String(x.exit || "").trim();
+      check(/^\d{4}-\d{2}-\d{2}$/.test(exit), "Enter the last working day.");
+      old.exit = exit;
+      old.active = false;
+      old.exitReason = String(x.exitReason || "").trim();
+      return;
+    }
+    if (a === "Reactivate") {
+      check(old, "Employee not found. Refresh and try again.");
+      old.exit = "";
+      old.active = true;
+      old.exitReason = "";
+      return;
+    }
+    if (a === "Pay salary") {
+      const employee = find("Employees", x.employee);
+      check(employee, "Select an employee for the salary payment.");
+      const month = String(x.month || "").trim();
+      check(/^\d{4}-\d{2}$/.test(month), "Choose the salary month.");
+      const amount = pos(x.amount, "Enter salary amount greater than zero.");
+      check(!d.Payroll.some((payment) => payment.employeeId === employee.id && payment.month === month), `${employee.name} salary for ${month} is already recorded.`);
+      d.Payroll.unshift({
+        id,
+        date,
+        employeeId: employee.id,
+        employee: employee.name,
+        month,
+        amount,
+        note: String(x.note || "").trim(),
+      });
+      return;
+    }
     add({
       name: x.name,
       phone: x.phone,
@@ -586,8 +1095,10 @@ export function apply(d, k, a, x, id, date) {
       ifsc: x.ifsc,
       job: x.job,
       amount: n(x.amount, 0, "Enter monthly salary of zero or more."),
+      active: true,
+      exit: "",
     });
-  else if (k === "Vehicles")
+  } else if (k === "Vehicles")
     add({
       name: master(x.vehicle, "Vehicle").name,
       type: x.type,
@@ -596,34 +1107,455 @@ export function apply(d, k, a, x, id, date) {
       note: x.note,
       amount: pos(x.amount, "Enter expense amount greater than zero."),
     });
-  else if (k === "Expenses")
+  else if (k === "Expenses") {
+    if (a === "Mark paid") {
+      check(old, "Expense not found. Refresh and try again.");
+      old.paid = old.amount;
+      old.paidOn = x.paidOn || date;
+      return;
+    }
+    if (a === "Mark unpaid") {
+      check(old, "Expense not found. Refresh and try again.");
+      old.paid = 0;
+      old.paidOn = "";
+      return;
+    }
+    const trimmedName = String(x.name || "").trim();
+    check(trimmedName, "Enter an expense description.");
+    check(["Fixed", "EMI", "Extra"].includes(x.type), "Choose Fixed, EMI or Extra as the expense frequency.");
+    const category = String(x.category || "Other").trim() || "Other";
+    check(d.Masters.some((item) => item.type === "Expense" && item.name === category), "Choose an expense category from the list.");
+    const amount = pos(x.amount, "Enter expense amount greater than zero.");
+    const paidAmount = x.paidStatus === "Unpaid" ? 0 : amount;
     add({
-      name: x.name,
+      name: trimmedName,
       type: x.type,
-      loan: x.loan,
-      until: x.until,
-      amount: pos(x.amount, "Enter expense amount greater than zero."),
+      category,
+      loan: x.loan || "",
+      until: x.until || "",
+      amount,
+      paid: paidAmount,
+      paidOn: paidAmount ? date : "",
+      voucher: `EXP-${String(list.length + 1).padStart(4, "0")}`,
     });
-  else throw Error("Invalid module");
+  } else throw Error("Invalid module");
+
+}
+export const reportPeriods = [
+  ["month", "This month"],
+  ["3m", "Last 3 months"],
+  ["6m", "Last 6 months"],
+  ["range", "From–To"],
+];
+export const vehicleCategories = [
+  "Diesel",
+  "Maintenance",
+  "Service",
+  "Tyres",
+  "Toll",
+  "Insurance",
+  "Driver allowance",
+  "Other",
+];
+const monthNames = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+const pad2 = (n) => String(n).padStart(2, "0");
+const dayString = (value) =>
+  typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value)
+    ? value.slice(0, 10)
+    : "";
+const monthStartOf = (date) => date.slice(0, 7) + "-01";
+const monthLabel = (key) => {
+  const [year, month] = key.split("-").map(Number);
+  return `${monthNames[month - 1]} ${year}`;
+};
+function monthEndOf(key) {
+  const [year, month] = key.split("-").map(Number);
+  return new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
+}
+function shiftMonthStart(date, offset) {
+  const [year, month] = date.slice(0, 7).split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1 + offset, 1)).toISOString().slice(0, 10);
+}
+export function periodRange(period, through, from) {
+  const to = dayString(through) || new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+  const preset = reportPeriods.some(([key]) => key === period) ? period : "month";
+  let start;
+  if (preset === "range") {
+    const chosen = dayString(from);
+    start = chosen && chosen <= to ? chosen : monthStartOf(to);
+  } else {
+    start = shiftMonthStart(to, preset === "3m" ? -2 : preset === "6m" ? -5 : 0);
+  }
+  const label =
+    preset === "month"
+      ? "This month"
+      : preset === "3m"
+        ? "Last 3 months"
+        : preset === "6m"
+          ? "Last 6 months"
+          : `${start} to ${to}`;
+  return { preset, from: start, to, label };
+}
+function monthRanges(period) {
+  const out = [];
+  let year = +period.from.slice(0, 4), month = +period.from.slice(5, 7);
+  const endYear = +period.to.slice(0, 4), endMonth = +period.to.slice(5, 7);
+  while (year < endYear || (year === endYear && month <= endMonth)) {
+    const key = `${year}-${pad2(month)}`,
+      start = key + "-01",
+      end = monthEndOf(key);
+    out.push({
+      key,
+      label: monthLabel(key),
+      from: start > period.from ? start : period.from,
+      to: end < period.to ? end : period.to,
+    });
+    month++;
+    if (month > 12) {
+      month = 1;
+      year++;
+    }
+  }
+  return out;
+}
+export const vehicleType = (type) =>
+  type === "Repairs"
+    ? "Maintenance"
+    : vehicleCategories.includes(type)
+      ? type
+      : "Other";
+export function profitAndLoss(d = {}, range) {
+  const period = periodRange(range?.preset, range?.to || range?.from, range?.from);
+  const saleValue = (row) => row.taxable ?? row.total ?? 0;
+  const sales = (d.Sales || []).filter(
+    (row) => row.date >= period.from && row.date <= period.to,
+  );
+  const payroll = d.Employees || [],
+    expenses = d.Expenses || [],
+    vehicles = d.Vehicles || [];
+  const months = monthRanges(period).map((month) => {
+    const monthSales = sales.filter(
+      (row) => row.date >= month.from && row.date <= month.to,
+    );
+    const revenue = sum(monthSales, saleValue),
+      cogs = sum(monthSales, (row) => row.cost || 0),
+      salaries = sum(
+        payroll.filter(
+          (row) =>
+            row.date <= month.to && employeeActiveInMonth(row, month.key),
+        ),
+        (row) => row.amount || 0,
+      ),
+      recurring = sum(
+        expenses.filter(
+          (row) =>
+            row.type !== "Extra" &&
+            row.date <= month.to &&
+            (!row.until || row.until >= month.key),
+        ),
+        (row) => row.amount || 0,
+      ),
+      extra = sum(
+        expenses.filter(
+          (row) =>
+            row.type === "Extra" &&
+            row.date >= month.from &&
+            row.date <= month.to,
+        ),
+        (row) => row.amount || 0,
+      ),
+      vehicle = sum(
+        vehicles.filter(
+          (row) => row.date >= month.from && row.date <= month.to,
+        ),
+        (row) => row.amount || 0,
+      );
+    return {
+      key: month.key,
+      label: month.label,
+      from: month.from,
+      to: month.to,
+      revenue,
+      cogs,
+      grossProfit: round(revenue - cogs),
+      salaries,
+      recurring,
+      extra,
+      expenses: round(recurring + extra),
+      vehicles: vehicle,
+      netProfit: round(revenue - cogs - salaries - recurring - extra - vehicle),
+    };
+  });
+  const total = (key) => sum(months, (month) => month[key] || 0);
+  const revenue = total("revenue"),
+    cogs = total("cogs"),
+    grossProfit = total("grossProfit"),
+    salaries = total("salaries"),
+    recurring = total("recurring"),
+    extra = total("extra"),
+    expenseTotal = total("expenses"),
+    vehicleTotal = total("vehicles"),
+    netProfit = total("netProfit"),
+    budget = round(salaries + expenseTotal + vehicleTotal);
+  const expenseMap = new Map(),
+    addExpense = (label, detail, amount) => {
+      if (!(amount > 0)) return;
+      const previous = expenseMap.get(label) || { label, detail, amount: 0 };
+      previous.amount = round(previous.amount + amount);
+      expenseMap.set(label, previous);
+    };
+  addExpense("Salaries", "Monthly payroll", salaries);
+  const expenseGroups = new Map();
+  for (const row of expenses) {
+    const name = (row.name || row.type || "Expense").toString();
+    let amount = 0;
+    if (row.type === "Extra") {
+      if (row.date >= period.from && row.date <= period.to)
+        amount = row.amount || 0;
+    } else {
+      for (const month of months)
+        if (row.date <= month.to && (!row.until || row.until >= month.key))
+          amount += row.amount || 0;
+    }
+    if (!amount) continue;
+    const key = `${name}::${row.type || "Expense"}`,
+      previous = expenseGroups.get(key) || {
+        label: name,
+        detail:
+          row.type === "Extra"
+            ? "Extra expense"
+            : row.type === "EMI"
+              ? "EMI"
+              : "Fixed expense",
+        amount: 0,
+      };
+    previous.amount = round(previous.amount + amount);
+    expenseGroups.set(key, previous);
+  }
+  for (const item of expenseGroups.values())
+    addExpense(item.label, item.detail, item.amount);
+  const vehicleGroups = new Map();
+  for (const row of vehicles) {
+    if (!(row.date >= period.from && row.date <= period.to)) continue;
+    const type = vehicleType(row.type);
+    vehicleGroups.set(
+      type,
+      round((vehicleGroups.get(type) || 0) + (row.amount || 0)),
+    );
+  }
+  for (const [type, amount] of vehicleGroups)
+    addExpense(
+      type === "Maintenance" ? "Maintenance / repairs" : type,
+      "Vehicle expense",
+      amount,
+    );
+  const operatingTotal = sum([...expenseMap.values()], (item) => item.amount);
+  const topExpenses = [...expenseMap.values()]
+    .map((item) => ({
+      ...item,
+      share: operatingTotal ? round((item.amount / operatingTotal) * 100) : 0,
+    }))
+    .sort((a, b) => b.amount - a.amount)
+    .slice(0, 6);
+  const partyMap = new Map();
+  for (const row of sales) {
+    const name = row.customer || "Walk-in / unnamed",
+      previous = partyMap.get(name) || {
+        name,
+        revenue: 0,
+        cogs: 0,
+        invoices: 0,
+      };
+    previous.revenue += saleValue(row);
+    previous.cogs += row.cost || 0;
+    previous.invoices += 1;
+    partyMap.set(name, previous);
+  }
+  const topParties = [...partyMap.values()]
+    .map((party) => {
+      const partyRevenue = round(party.revenue),
+        partyCogs = round(party.cogs);
+      return {
+        ...party,
+        revenue: partyRevenue,
+        cogs: partyCogs,
+        grossProfit: round(partyRevenue - partyCogs),
+        share: revenue ? round((partyRevenue / revenue) * 100) : 0,
+      };
+    })
+    .sort((a, b) => b.revenue - a.revenue)
+    .slice(0, 6);
+  return {
+    range: period,
+    sales,
+    revenue,
+    cogs,
+    grossProfit,
+    grossMargin: revenue ? round((grossProfit / revenue) * 100) : 0,
+    salaries,
+    recurring,
+    extra,
+    expenses: expenseTotal,
+    vehicles: vehicleTotal,
+    budget,
+    netProfit,
+    netMargin: revenue ? round((netProfit / revenue) * 100) : 0,
+    months,
+    topExpenses,
+    topParties,
+    outstanding: sum(
+      (d.Sales || []).filter((row) => !row.date || row.date <= period.to),
+      (row) => Math.max(0, (row.total || 0) - (row.paid || 0)),
+    ),
+  };
+}
+export function stockValue(d = {}) {
+  const types = new Map((d.Masters || []).map((master) => [master.id, master.type]));
+  const items = (d.Stock || [])
+    .filter((row) => Number(row.qty) > 0)
+    .map((row) => {
+      const type = row.type || types.get(row.id) || "Other",
+        category =
+          type === "Product"
+            ? "Finished food"
+            : type === "Raw"
+              ? "Raw material"
+              : type === "Bag"
+                ? "Packing material"
+                : "Other stock",
+        qty = Number(row.qty) || 0,
+        cost = Number(row.cost) || 0;
+      return {
+        id: row.id,
+        name: row.name || row.id,
+        type,
+        category,
+        qty: round(qty),
+        cost: round(cost),
+        value: round(qty * cost),
+      };
+    })
+    .sort((a, b) => b.value - a.value);
+  const by = (type) => sum(items.filter((item) => item.type === type), (item) => item.value);
+  const finished = by("Product"),
+    raw = by("Raw"),
+    packing = by("Bag"),
+    other = sum(
+      items.filter((item) => !["Product", "Raw", "Bag"].includes(item.type)),
+      (item) => item.value,
+    );
+  return {
+    items,
+    finished,
+    raw,
+    packing,
+    other,
+    total: sum(items, (item) => item.value),
+  };
+}
+export function vehicleReport(rows = [], range) {
+  const period = range?.from && range?.to ? range : null;
+  const entries = (rows || []).filter(
+    (row) => !period || (row.date >= period.from && row.date <= period.to),
+  );
+  const total = sum(entries, (row) => row.amount || 0);
+  const categories = vehicleCategories
+    .map((type) => {
+      const list = entries.filter((row) => vehicleType(row.type) === type);
+      return { type, amount: sum(list, (row) => row.amount || 0), count: list.length };
+    })
+    .filter((category) => category.count)
+    .map((category) => ({
+      ...category,
+      share: total ? round((category.amount / total) * 100) : 0,
+    }))
+    .sort((a, b) => b.amount - a.amount);
+  const map = new Map();
+  for (const row of entries) {
+    const name = row.name || "Unassigned vehicle",
+      previous = map.get(name) || {
+        name,
+        amount: 0,
+        litres: 0,
+        distance: 0,
+        count: 0,
+      };
+    previous.amount += row.amount || 0;
+    previous.litres += row.litres || 0;
+    if (vehicleType(row.type) === "Diesel") previous.distance += row.distance || 0;
+    previous.count += 1;
+    map.set(name, previous);
+  }
+  const vehicles = [...map.values()]
+    .map((vehicle) => ({
+      ...vehicle,
+      amount: round(vehicle.amount),
+      litres: round(vehicle.litres),
+      distance: round(vehicle.distance),
+      kmpl: vehicle.litres ? round(vehicle.distance / vehicle.litres) : 0,
+      share: total ? round((vehicle.amount / total) * 100) : 0,
+    }))
+    .sort((a, b) => b.amount - a.amount);
+  const litres = round(sum(entries, (row) => row.litres || 0)),
+    distance = round(
+      sum(
+        entries.filter((row) => vehicleType(row.type) === "Diesel"),
+        (row) => row.distance || 0,
+      ),
+    );
+  return {
+    entries,
+    categories,
+    vehicles,
+    total,
+    litres,
+    distance,
+    kmpl: litres ? round(distance / litres) : 0,
+  };
+}
+export function salesPlanner(d, day) {
+  const planner = position(d, day),
+    elapsed = Number(day.slice(8)),
+    daysInMonth = new Date(
+      Date.UTC(+day.slice(0, 4), +day.slice(5, 7), 0),
+    ).getUTCDate(),
+    pace = elapsed ? round(planner.revenue / elapsed) : 0;
+  return {
+    ...planner,
+    day,
+    month: day.slice(0, 7),
+    elapsed,
+    daysInMonth,
+    pace,
+    projected: round(pace * daysInMonth),
+    coverage: planner.budget
+      ? round(Math.min(100, (planner.revenue / planner.budget) * 100))
+      : 0,
+  };
 }
 export function position(d, date) {
   const month = date.slice(0, 7),
     current = (r) => r.date <= date && r.date.startsWith(month);
-  const sales = d.Sales.filter(current),
-    revenue = sum(sales, (r) => r.total),
+  const sales = (d.Sales || []).filter(current),
+    revenue = sum(sales, (r) => r.taxable ?? r.total),
     salary = sum(
-      d.Employees.filter((r) => r.date <= date),
+      (d.Employees || []).filter(
+        (r) => r.date <= date && employeeActiveInMonth(r, month),
+      ),
       (r) => r.amount,
     ),
     other = sum(
-      d.Expenses.filter((r) =>
+      (d.Expenses || []).filter((r) =>
         r.type === "Extra"
           ? current(r)
           : r.date <= date && (!r.until || r.until >= month),
       ),
       (r) => r.amount,
     ),
-    fleet = sum(d.Vehicles.filter(current), (r) => r.amount);
+    fleet = sum((d.Vehicles || []).filter(current), (r) => r.amount);
   const budget = round(salary + other + fleet),
     gap = Math.max(0, round(budget - revenue)),
     days =

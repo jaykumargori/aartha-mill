@@ -1,7 +1,8 @@
 import {Board,Workspace,Register,Drawer} from './Workspace';import {logo} from './brand';
 import Settings from './Settings';
+import {Reports, VehicleExpenseReport, rangeLabel} from './Reports';
 import React, { useState, useEffect } from "react";
-import { modules, position, price, rate, weight, sum, round } from "./model";
+import { modules, position, price, rate, weight, sum, round, periodRange, lowStock } from "./model";
 import { millRequest } from "./transport";
 const money = (n) =>
     "₹" + Number(n).toLocaleString("en-IN", { maximumFractionDigits: 2 }),
@@ -12,8 +13,11 @@ const titles = {
   Quality: "Record lab test",
   Mill: "Start batch",
   Sales: "Sales order",
+  Quotations: "New quotation",
   Dispatch: "New dispatch",
   Vehicles: "Vehicle expense",
+  Maintenance: "Maintenance job",
+  Stock: "Stock adjustment",
   Employees: "New employee",
   Expenses: "New expense",
   Users: "Add user",
@@ -29,6 +33,8 @@ export default function App() {
     [setupKey, setSetupKey] = useState(""),
     [folderBusy, setFolderBusy] = useState(false),
     [day, setDay] = useState(today().slice(0, 10)),
+    [period, setPeriod] = useState("month"),
+    [from, setFrom] = useState(today().slice(0, 8) + "01"),
     [search, S] = useState("");
   async function send(action, x = {}, k = page) {
     B(true);
@@ -145,6 +151,7 @@ export default function App() {
           "Settings",
         ],
     data = d[page] || [],
+    range = periodRange(period, day, from),
     ms = d.Masters || [],
     stock = (i) => d.Stock?.find((s) => s.id === i),
     margin = rate(d.Masters ? d : { Masters: [] }, "4"),
@@ -157,11 +164,18 @@ export default function App() {
         margin,
         start: row.start ?? today(),
         end: today(),
-        lines: row.lines || (action === "Sales order" ? [{ count: 1, discount: 0, rate: 0 }] : []),
-        paid: action === "Invoice" ? row.paid : 0,
+        lines: row.lines || (["Sales order", "New quotation"].includes(action) ? [{ count: 1, discount: 0, rate: 0 }] : []),
+        paid: row.paid ?? 0,
         discount: 0,
         count: 1,
         workers: 1,
+        mode: row.mode || "Cash",
+        adjustment: "Write-off",
+        paidStatus: row.paidStatus || "Paid",
+        month: row.month || today().slice(0, 7),
+        exit: row.exit || today().slice(0, 10),
+        deductKg: 0,
+        receiptId: "",
         units: 0,
         pause: 0,
         lot: "auto",
@@ -194,7 +208,7 @@ export default function App() {
   const num = (k, l, optional = false, initial) => field(k, l, "number", optional, initial),
     opts = (type) =>
       ms
-        .filter((r) => r.type === type)
+        .filter((r) => r.type === type && r.active !== false)
         .map((m) => [
           m.id,
           m.name +
@@ -255,6 +269,109 @@ export default function App() {
           )}
         </>
       );
+    if (a === "Deactivate master" || a === "Reactivate master")
+      return (
+        <p>
+          {a === "Deactivate master" ? "Deactivate" : "Reactivate"}{" "}
+          <b>{f.name}</b> in <b>{f.type}</b> masters? Deactivated masters stay
+          on existing documents but cannot be selected for new entries.
+        </p>
+      );
+    if (a === "Business details")
+      return (
+        <>
+          <p>Used on tax invoices and printed documents.</p>
+          {field("gstin", "GSTIN · 15 letters or numbers", "text", true)}
+          {field("state", "State", "text", true)}
+          {field("fssai", "FSSAI licence", "text", true)}
+          {field("invoicePrefix", "Invoice prefix", "text", true, "INV")}
+          {field("address", "Business address", "text", true)}
+        </>
+      );
+    if (a === "Pay supplier") {
+      const due = round((f.total || 0) - (f.paid || 0));
+      return (
+        <>
+          <p>Outstanding payable <b>{money(due)}</b> to <b>{f.supplier}</b>.</p>
+          {num("payAmount", "Payment ₹", false, due)}
+          {select("mode", "Method", ["Cash", "Cheque", "NEFT", "RTGS", "UPI", "Card"])}
+          {field("ref", "Reference", "text", true)}
+        </>
+      );
+    }
+    if (a === "Reject receipt") {
+      const activeReceipts = (f.receipts || []).filter((r) => !r.reversed);
+      return (
+        <>
+          {!activeReceipts.length && <p>No active receipt is available to reject.</p>}
+          {activeReceipts.length > 0 && select("receiptId", "Receipt lot", activeReceipts.map((r) => [r.id || r.lot, `${r.lot || r.date} · ${r.kg} kg · ${money(r.total || r.actual * r.kg)}`]))}
+          {field("reason", "Reason for rejection / return")}
+          <p>Only an untouched lot can be rejected or returned. Stock and payable are reduced.</p>
+        </>
+      );
+    }
+    if (a === "Convert to order") {
+      return (
+        <>
+          <p>Quotation #{f.number} · {f.customer} · <b>{money(f.total)}</b></p>
+          {num("advance", "Advance received ₹", true, 0)}
+          {select("mode", "Advance method", ["Cash", "Cheque", "NEFT", "RTGS", "UPI", "Card"])}
+          {field("ref", "Advance reference", "text", true)}
+        </>
+      );
+    }
+    if (a === "Record advance") {
+      const due = round((f.total || 0) - (f.advance || 0));
+      return (
+        <>
+          <p>Order #{f.number} · balance before advance <b>{money(due)}</b>.</p>
+          {num("advance", "Advance ₹", false, due)}
+          {select("mode", "Method", ["Cash", "Cheque", "NEFT", "RTGS", "UPI", "Card"])}
+          {field("ref", "Reference", "text", true)}
+        </>
+      );
+    }
+    if (a === "Create invoice") {
+      return (
+        <>
+          <p>Create a tax invoice from order #{f.number} for <b>{f.customer}</b>. Recorded advance <b>{money(f.advance || 0)}</b> is set off automatically.</p>
+          {field("due", "Credit due date", "date", true)}
+        </>
+      );
+    }
+    if (a === "Cancel document")
+      return (
+        <>
+          {field("reason", "Cancellation reason")}
+          <p>Invoiced documents cannot be cancelled.</p>
+        </>
+      );
+    if (a === "Record exit")
+      return (
+        <>
+          <p>Stop including <b>{f.name}</b> in monthly salary commitments after the exit month.</p>
+          {field("exit", "Last working day", "date")}
+          {field("exitReason", "Reason", "text", true)}
+        </>
+      );
+    if (a === "Reactivate")
+      return <p>Reactivate <b>{f.name}</b> as an active employee?</p>;
+    if (a === "Pay salary")
+      return (
+        <>
+          {select("employee", "Employee", (d.Employees || []).map((e) => [e.id, `${e.name} · ${money(e.amount)}/month`]))}
+          {field("month", "Salary month", "month")}
+          {num("amount", "Amount ₹")}
+          {field("note", "Note", "text", true)}
+        </>
+      );
+    if (a === "Mark paid" || a === "Mark unpaid")
+      return (
+        <p>
+          {a === "Mark paid" ? "Mark this expense as paid?" : "Mark this expense as unpaid?"}{" "}
+          <b>{f.name}</b> · {money(f.amount)}
+        </p>
+      );
     if (a === "Delete master")
       return (
         <>
@@ -297,18 +414,20 @@ export default function App() {
     if (a === "Invoice")
       return (
         <div className="invoice">
-          <h2>{d.name}</h2>Invoice #{f.number} · {f.date}
+          <div className="invoice-head"><div><h2>{f.business?.name || d.name}</h2>{f.business?.address && <p>{f.business.address}</p>}{f.business?.gstin && <p>GSTIN {f.business.gstin}</p>}{f.business?.fssai && <p>FSSAI {f.business.fssai}</p>}</div><div><b>{f.tax > 0 ? "TAX INVOICE" : "INVOICE"}</b><p>{f.invoiceNo || "#" + f.number}</p><p>{f.date}</p></div></div>
           <h3>{f.customer}</h3>
-          {(f.lines?.length ? f.lines : [{ name: f.name, count: f.count, kg: f.kg, rate: f.rate, discount: f.invoiceDiscount }]).map((line, index) => <p key={index}>{line.name} · {line.count} bags · {line.kg} kg × {money(line.rate)}<br/>Line discount {money(line.discount || 0)}</p>)}
-          <p>Discount {money(f.invoiceDiscount)}</p>
+          {f.customerGstin && <p>Customer GSTIN {f.customerGstin} · Place of supply {f.placeOfSupply || f.customerState}</p>}
+          {(f.lines?.length ? f.lines : [{ name: f.name, count: f.count, kg: f.kg, rate: f.rate, discount: f.invoiceDiscount }]).map((line, index) => <p key={index}>{line.name} · {line.count} bags · {line.kg} kg × {money(line.rate)}{line.hsn ? ` · HSN ${line.hsn}` : ""}{line.gst ? ` · GST ${line.gst}%` : ""}<br/>Line discount {money(line.discount || 0)}{line.taxable != null ? ` · Taxable ${money(line.taxable)}` : ""}</p>)}
+          <p>Discount {money(f.invoiceDiscount ?? f.discount)}</p>
+          {f.taxable != null && <div className="invoice-tax"><p>Taxable value {money(f.taxable)}</p>{f.igst > 0 ? <p>IGST {money(f.igst)}</p> : <p>CGST {money(f.cgst || 0)} · SGST {money(f.sgst || 0)}</p>}<p>Tax total {money(f.tax || 0)}</p></div>}
           <h2>Total {money(f.total)}</h2>
-          {f.payments.map((v, i) => (
+          {(f.payments || []).map((v, i) => (
             <p key={i}>
               {v.date} · {v.mode} {v.ref} · {money(v.paid)}
             </p>
           ))}
           <b>
-            Balance {money(f.total - f.paid)} · {f.due}
+            Balance {money(f.total - f.paid)} · {f.due || "—"}
           </b>
           <p>
             <button type="button" onClick={() => window.print()}>
@@ -329,6 +448,7 @@ export default function App() {
         <>
           <p>Remaining {round(f.tons - (f.kg || 0) / 1000)} tonnes. Order charges are allocated across receipts by weight.</p>
           {num("receiveTons", "Received tonnes", false, round(f.tons - (f.kg || 0) / 1000))}
+          {num("deductKg", "Acceptance deduction kg · dirt / moisture / shortage", true, 0)}
           {num("extra", "Additional delivery / other ₹")}
           <p>
             Base {money(f.rate)}/kg · Landed{" "}
@@ -377,6 +497,16 @@ export default function App() {
           <p>IFSC {f.ifsc}</p>
         </section>
       );
+    if (a === "Complete" && page === "Maintenance") {
+      return (
+        <>
+          <p>Complete <b>{f.asset}</b> · {f.type} {f.vendor ? "· " + f.vendor : ""}</p>
+          {field("completed", "Completed date", "date", true, today().slice(0, 10))}
+          {num("cost", "Final cost ₹", true, f.cost ?? 0)}
+          {field("note", "Completion note", "text", true)}
+        </>
+      );
+    }
     if (a === "Complete") {
       const time =
         (Date.parse(f.end) - Date.parse(f.start)) / 36e5 - Number(f.pause || 0);
@@ -538,6 +668,7 @@ export default function App() {
                   "Customer",
                   "Supplier",
                   "Vehicle",
+                  "Expense",
                 ])}
                 {field("name", "Name · use 30KG suffix for packs")}
               </>
@@ -547,6 +678,8 @@ export default function App() {
                 Raw material cost comes from Purchase receipts and their landed
                 cost per lot. No manual raw rate is needed.
               </p>
+            ) : f.type === "Expense" ? (
+              <p>Expense categories are used to group expenses and reports.</p>
             ) : (
               num(
                 "amount",
@@ -556,6 +689,31 @@ export default function App() {
               )
             )}
             {f.id && f.type === "Bag" && num("qty", "Add empty bags to stock")}
+            {["Customer", "Supplier"].includes(f.type) && (
+              <>
+                {field("gstin", "GSTIN (optional)", "text", true)}
+                {field("state", "State (for GST place of supply)", "text", true)}
+                {field("phone", "Phone (optional)", "text", true)}
+                {field("address", "Address (optional)", "text", true)}
+              </>
+            )}
+            {f.type === "Customer" && (
+              <>
+                {num("creditDays", "Credit days", true, 0)}
+                {num("creditLimit", "Credit limit ₹ · 0 for no limit", true, 0)}
+              </>
+            )}
+            {f.type === "Supplier" && num("paymentDays", "Payment due days", true, 0)}
+            {f.type === "Product" && (
+              <>
+                {field("hsn", "HSN code (optional)", "text", true)}
+                {num("gst", "GST %", true, 0)}
+                {num("mrp", "MRP ₹ (optional)", true, 0)}
+                {num("shelfLife", "Shelf life days (for expiry / FEFO)", true, 0)}
+              </>
+            )}
+            {["Product", "Raw", "Bag"].includes(f.type) &&
+              num("reorder", "Reorder / low-stock level", true, 0)}
           </>
         );
       case "Purchase":
@@ -659,7 +817,25 @@ export default function App() {
             </p>
           </>
         );
-      case "Sales":
+      case "Sales": {
+        const customer = ms.find((m) => m.id === f.customer);
+        const interState = Boolean(
+          d.Business?.state &&
+            customer?.state &&
+            d.Business.state.trim().toLowerCase() !== customer.state.trim().toLowerCase(),
+        );
+        const totals = (f.lines || []).reduce(
+          (acc, line) => {
+            const item = ms.find((m) => m.id === line.item);
+            const kg = (weight(item?.name || "") || 0) * (+line.count || 0);
+            const taxable = round(kg * (+line.rate || 0) - (+line.discount || 0));
+            const tax = round(Math.max(0, taxable) * (Number(item?.gst) || 0) / 100);
+            acc.taxable = round(acc.taxable + taxable);
+            acc.tax = round(acc.tax + tax);
+            return acc;
+          },
+          { taxable: 0, tax: 0 },
+        );
         return (
           <>
             {!opts("Product").some(([id]) => stock(id)?.qty > 0) && (
@@ -675,6 +851,13 @@ export default function App() {
               </p>
             )}
             {select("customer", "Customer", opts("Customer"))}
+            {customer && (customer.creditDays > 0 || customer.creditLimit > 0) && (
+              <p className="module-note">
+                Credit terms: {customer.creditDays || 0} days
+                {customer.creditLimit > 0 ? ` · limit ${money(customer.creditLimit)}` : ""}
+                {customer.gstin ? ` · GSTIN ${customer.gstin}` : ""}
+              </p>
+            )}
             <section>
               {f.lines.map((line, index) => (
                 <div className="sale-line" key={index}>
@@ -688,16 +871,60 @@ export default function App() {
               ))}
               <button type="button" onClick={() => set("lines", [...f.lines, { count: 1, discount: 0, rate: 0 }])}>＋ Add product</button>
             </section>
-            <h3>
-              Net{" "}
-              {money(
-                f.lines.reduce((total, line) => total + (weight(ms.find((m) => m.id === line.item)?.name || "") || 0) * (line.count || 0) * (line.rate || 0) - Number(line.discount || 0), 0),
-              )}
-            </h3>
+            <h3>Net {money(totals.taxable)}</h3>
+            <div className="tax-summary">
+              <span>Taxable value <b>{money(totals.taxable)}</b></span>
+              <span>{interState ? "IGST" : "CGST + SGST"} <b>{money(totals.tax)}</b></span>
+              <span>Invoice total <b>{money(round(totals.taxable + totals.tax))}</b></span>
+            </div>
             {payment}
             {field("due", "Credit due", "date", true)}
           </>
         );
+      }
+      case "Quotations": {
+        const totals = (f.lines || []).reduce(
+          (acc, line) => {
+            const item = ms.find((m) => m.id === line.item);
+            const kg = (weight(item?.name || "") || 0) * (+line.count || 0);
+            const taxable = round(kg * (+line.rate || 0) - (+line.discount || 0));
+            const tax = round(Math.max(0, taxable) * (Number(item?.gst) || 0) / 100);
+            acc.taxable = round(acc.taxable + taxable);
+            acc.tax = round(acc.tax + tax);
+            return acc;
+          },
+          { taxable: 0, tax: 0 },
+        );
+        return (
+          <>
+            {!ms.some((m) => m.type === "Customer") && (
+              <p>No customer is set up yet. Add a Customer in Masters before creating a quotation.</p>
+            )}
+            {select("customer", "Customer", opts("Customer"))}
+            <section>
+              {f.lines.map((line, index) => (
+                <div className="sale-line" key={index}>
+                  {["Product", "Bags", "Selling ₹/kg", "Discount ₹"].map((label) => {
+                    const key = { Product: "item", Bags: "count", "Selling ₹/kg": "rate", "Discount ₹": "discount" }[label];
+                    const update = (value) => set("lines", f.lines.map((row, rowIndex) => rowIndex === index ? { ...row, [key]: value } : row));
+                    return <label key={key}>{label}{key === "item" ? <select required value={line.item || ""} onChange={(event) => update(event.target.value)}><option value="">Select…</option>{opts("Product").map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select> : <input type="number" required min="0" step="any" value={line[key] ?? ""} onChange={(event) => update(event.target.value)} />}</label>;
+                  })}
+                  {f.lines.length > 1 && <button type="button" onClick={() => set("lines", f.lines.filter((_, rowIndex) => rowIndex !== index))}>Remove line</button>}
+                </div>
+              ))}
+              <button type="button" onClick={() => set("lines", [...f.lines, { count: 1, discount: 0, rate: 0 }])}>＋ Add product</button>
+            </section>
+            <h3>Net {money(totals.taxable)}</h3>
+            <div className="tax-summary">
+              <span>Taxable value <b>{money(totals.taxable)}</b></span>
+              <span>GST <b>{money(totals.tax)}</b></span>
+              <span>Quotation total <b>{money(round(totals.taxable + totals.tax))}</b></span>
+            </div>
+            {field("validUntil", "Valid until", "date", true)}
+            {field("notes", "Notes / terms", "text", true)}
+          </>
+        );
+      }
       case "Dispatch":
         return (
           <>
@@ -733,7 +960,7 @@ export default function App() {
             {select("vehicle", "Vehicle", opts("Vehicle"))}
             {select("type", "Category", [
               "Diesel",
-              "Repairs",
+              "Maintenance",
               "Service",
               "Tyres",
               "Toll",
@@ -757,6 +984,29 @@ export default function App() {
             {field("note", "Details")}
           </>
         );
+      case "Stock":
+        return (
+          <>
+            {select("item", "Stock item", ms.filter((m) => ["Raw", "Product", "Bag"].includes(m.type) && m.active !== false).map((m) => [m.id, `${m.name} · ${stock(m.id)?.qty ?? 0} available`]))}
+            {select("adjustment", "Adjustment", ["Write-off", "Add stock"])}
+            {num("qty", "Quantity", false, 1)}
+            {f.adjustment === "Add stock" && num("cost", "Cost ₹/unit · leave blank for current cost", true)}
+            {field("reason", "Reason")}
+            {field("note", "Note", "text", true)}
+            <p>Write-offs reduce stock with a reason. Added stock is valued at the cost entered or the current weighted cost.</p>
+          </>
+        );
+      case "Maintenance":
+        return (
+          <>
+            {field("asset", "Vehicle, machine or asset")}
+            {select("type", "Type", ["Service", "Breakdown", "Repair", "Inspection"])}
+            {field("dueDate", "Due date", "date", true)}
+            {num("cost", "Estimated / actual cost ₹", true, 0)}
+            {field("vendor", "Vendor / technician", "text", true)}
+            {field("note", "Notes", "text", true)}
+          </>
+        );
       case "Employees":
         return (
           <>
@@ -773,12 +1023,14 @@ export default function App() {
         return (
           <>
             {field("name", "Description")}
+            {select("category", "Category", ms.filter((m) => m.type === "Expense" && m.active !== false).map((m) => m.name))}
             {select("type", "Frequency", ["Fixed", "EMI", "Extra"])}
             {f.type === "EMI" &&
               field("loan", "Lender, loan reference and principal")}
             {f.type !== "Extra" &&
               field("until", "Last month (optional)", "month", true)}
             {num("amount", "Amount ₹")}
+            {select("paidStatus", "Payment status", ["Paid", "Unpaid"])}
           </>
         );
     }
@@ -807,46 +1059,127 @@ export default function App() {
     wage: "₹/worker hour",
     units: "kWh",
     offline: "Offline record",
+    gstin: "GSTIN",
+    customerGstin: "Customer GSTIN",
+    placeOfSupply: "Place of supply",
+    taxType: "Tax type",
+    invoiceNo: "Invoice",
+    invoiceNumber: "Invoice #",
+    taxable: "Taxable",
+    cgst: "CGST",
+    sgst: "SGST",
+    igst: "IGST",
+    tax: "GST",
+    category: "Category",
+    paidOn: "Paid on",
+    voucher: "Voucher",
+    hsn: "HSN",
+    gst: "GST %",
+    mrp: "MRP",
+    shelfLife: "Shelf life days",
+    reorder: "Reorder level",
+    creditDays: "Credit days",
+    creditLimit: "Credit limit",
+    paymentDays: "Payment days",
+    advance: "Advance",
+    validUntil: "Valid until",
+    stage: "Stage",
+    orderDate: "Order date",
+    cancelReason: "Cancel reason",
+    completed: "Completed",
+    asset: "Asset",
+    vendor: "Vendor",
+    dueDate: "Due date",
+    exit: "Last working day",
+    exitReason: "Exit reason",
+    state: "State",
+    address: "Address",
+    fssai: "FSSAI",
+    invoicePrefix: "Invoice prefix",
   };
-  const rows = data.filter((r) =>
-    JSON.stringify({ ...r, number: r.number ? `#${r.number}` : undefined, balance: r.total != null ? r.total - r.paid : undefined, valuation: r.cost != null ? r.cost * r.qty : undefined, status: page === "Purchase" ? r.received ? "Received" : "Ordered" : page === "Mill" ? r.end ? "Completed" : "Running" : undefined }).toLowerCase().includes(search.toLowerCase()),
+  const scoped = (page === "Expenses" || page === "Vehicles")
+      ? data.filter((r) => !r.date || (r.date >= range.from && r.date <= range.to))
+      : data,
+    low = lowStock(d);
+  const rows = scoped.filter((r) =>
+    JSON.stringify({
+      ...r,
+      number: r.number ? `#${r.number}` : undefined,
+      balance: r.total != null ? r.total - r.paid : undefined,
+      valuation: r.cost != null ? r.cost * r.qty : undefined,
+      status:
+        page === "Purchase"
+          ? r.received
+            ? "Received"
+            : r.kg
+              ? "Part received"
+              : "Ordered"
+          : page === "Mill"
+            ? r.end
+              ? "Completed"
+              : "Running"
+            : page === "Expenses"
+              ? r.paid >= r.amount
+                ? "Paid"
+                : "Unpaid"
+              : page === "Employees"
+                ? r.active === false
+                  ? "Exited"
+                  : "Active"
+                : page === "Masters"
+                  ? r.active === false
+                    ? "Inactive"
+                    : "Active"
+                  : r.status,
+    }).toLowerCase().includes(search.toLowerCase()),
   );
   return (
     <>
-      <Workspace d={d} pages={pages} page={page} go={(m,s)=>{P(m);S(s)}} day={day} setDay={setDay} limit={today().slice(0,10)} logout={()=>send("logout")} actions={<>
+      <Workspace d={d} pages={pages} page={page} go={(m,s)=>{P(m);S(s)}} day={day} setDay={setDay} period={period} setPeriod={setPeriod} from={from} setFrom={setFrom} limit={today().slice(0,10)} logout={()=>send("logout")} actions={<>
 {page === "Clients" && action("Register offline mill")}
             {page === "Mill" && action("Calculator", { kg: 1 })}
             {titles[page] && write && action(titles[page])}
 
           {page==='Dashboard'&&['Purchase','Sales'].filter(m=>admin||d.user.rights[m]==='Write').map(m=><button className={m==='Sales'?'btn primary':'btn'} key={m} onClick={()=>{P(m);S('');open(titles[m])}}>＋ New {m==='Sales'?'Sale':m}</button>)}
 </>}>
-{page==='Settings'?<Settings d={d} send={send}/>:page==='Dashboard'||page==='Plant position'?<Board d={d.summary} day={day} plant={page!=='Dashboard'}/>:<>
-{page==='Masters'&&<div className="info-strip">Update a bag to receive empty stock. New rates apply to future batches and orders.</div>}
+{page==='Settings'?<Settings d={d} send={send}/>:page==='Dashboard'||page==='Plant position'?<Board d={d.summary} day={day} range={range} plant={page!=='Dashboard'}/>:page==='Reports'?<Reports d={d.summary} range={range}/>:<>
+{page==='Masters'&&<div className="info-strip">Update a bag to receive empty stock. New rates apply to future batches and orders. Deactivate old masters instead of deleting documents-linked records.</div>}
+{page==='Masters'&&<section className="card panel business-panel"><div className="panel-head"><div><h3>Business &amp; tax profile</h3><p>Printed on tax invoices · GSTIN, state, invoice prefix and licence details</p></div>{write&&<button className="btn sm" type="button" onClick={()=>open("Business details", d.Business || {})}>Business details</button>}</div><div className="business-summary"><span><b>GSTIN</b>{d.Business?.gstin || "Not set"}</span><span><b>State</b>{d.Business?.state || "Not set"}</span><span><b>Invoice prefix</b>{d.Business?.invoicePrefix || "INV"}</span><span><b>FSSAI</b>{d.Business?.fssai || "Not set"}</span></div></section>}
 {page==='Clients'&&<div className="info-strip">{data.filter(r=>r.mode==='Local').length} local · {data.filter(r=>r.mode==='Cloud').length} cloud</div>}
-{page==='Vehicles'&&<section className="card panel fleet">
-                    <h3>Monthly fleet spend</h3>
-                    {ms
-                      .filter((m) => m.type === "Vehicle")
-                      .map((v) => {
-                        const logs = data.filter(
-                            (t) =>
-                              t.name === v.name &&
-                              t.date.startsWith(day.slice(0, 7)) && t.date<=day,
-                          ),
-                          fuel = sum(logs, (t) => t.litres);
-                        return (
-                          <div key={v.id} className="row">
-                            <b>{v.name}</b>
-                            {money(sum(logs, (t) => t.amount))} · {fuel} L ·{" "}
-                            {fuel
-                              ? round(sum(logs, (t) => t.distance || 0) / fuel)
-                              : 0}{" "}
-                            km/L
-                          </div>
-                        );
-                      })}
-                  </section>}
-<Register key={page} page={page} data={data} rows={rows} search={search} S={S} details={record=>open('View',{record})} tools={r=><>{page === "Mill" &&
+{page==='Vehicles'&&<>
+                    <section className="card panel fleet">
+                      <div className="panel-head">
+                        <div>
+                          <h3>Fleet spend · {rangeLabel(range)}</h3>
+                          <p>{range.from} to {range.to} · per vehicle</p>
+                        </div>
+                        <span className="pill">{money(sum(data.filter((t) => t.date >= range.from && t.date <= range.to), (t) => t.amount))}</span>
+                      </div>
+                      {ms
+                        .filter((m) => m.type === "Vehicle")
+                        .map((v) => {
+                          const logs = data.filter(
+                              (t) =>
+                                t.name === v.name &&
+                                t.date >= range.from && t.date <= range.to,
+                            ),
+                            fuel = sum(logs, (t) => t.litres);
+                          return (
+                            <div key={v.id} className="row">
+                              <b>{v.name}</b>
+                              {money(sum(logs, (t) => t.amount))} · {fuel} L ·{" "}
+                              {fuel
+                                ? round(sum(logs, (t) => t.distance || 0) / fuel)
+                                : 0}{" "}
+                              km/L
+                            </div>
+                          );
+                        })}
+                      {!ms.some((m) => m.type === "Vehicle") && <p className="empty">Add a vehicle master to track fleet spend.</p>}
+                    </section>
+                    <VehicleExpenseReport rows={data} range={range}/>
+                  </>}
+<Register key={page} page={page} data={scoped} rows={rows} search={search} S={S} details={record=>open('View',{record})} tools={r=><>{page === "Mill" &&
                           r.end &&
                           action("Batch price", {
                             kg: r.lines[0].kg,
@@ -871,24 +1204,85 @@ export default function App() {
                               <>
                                 {action("Update", r)}
                                 {action("Delete master", r)}
+                                {r.active === false
+                                  ? action("Reactivate master", r)
+                                  : action("Deactivate master", r)}
                               </>
                             )}
                             {page === "Purchase" &&
                               !r.received &&
                               action("Receive", { ...r, receiveTons: round(r.tons - (r.kg || 0) / 1000) })}
+                            {page === "Purchase" &&
+                              (r.total || 0) > (r.paid || 0) &&
+                              action("Pay supplier", r)}
+                            {page === "Purchase" &&
+                              (r.receipts || []).some((x) => !x.reversed) &&
+                              action("Reject receipt", r)}
+                            {page === "Quotations" &&
+                              r.stage === "Quotation" &&
+                              action("Convert to order", r)}
+                            {page === "Quotations" &&
+                              r.stage === "Order" && (
+                                <>
+                                  {action("Record advance", r)}
+                                  {action("Create invoice", r)}
+                                </>
+                              )}
+                            {page === "Quotations" &&
+                              !["Invoiced", "Cancelled"].includes(r.stage) &&
+                              action("Cancel document", r)}
                             {page === "Dispatch" && r.status !== "Delivered" && action("Deliver", r)}
                             {page === "Mill" && !r.end && action("Complete", r)}
+                            {page === "Maintenance" &&
+                              r.status !== "Completed" &&
+                              action("Complete", r)}
                             {page === "Sales" &&
                               r.total > r.paid &&
                               action("Collect", { ...r, balancePaid: r.paid })}
+                            {page === "Employees" &&
+                              r.active !== false &&
+                              action("Pay salary", {
+                                employee: r.id,
+                                amount: r.amount,
+                                month: today().slice(0, 7),
+                              })}
+                            {page === "Employees" &&
+                              r.active !== false &&
+                              action("Record exit", r)}
+                            {page === "Employees" &&
+                              r.active === false &&
+                              action("Reactivate", r)}
+                            {page === "Expenses" &&
+                              (r.paid >= r.amount
+                                ? action("Mark unpaid", r)
+                                : action("Mark paid", r))}
                             {page === "Users" &&
                               r.role === "Staff" &&
                               action("Permissions", r)}
                           </>
                         )}
-                      </>} lots={page==='Quality'?d.Lots:undefined}/></>}
+                      </>} lots={page==='Quality'?d.Lots:undefined}/>
+{page==='Stock'&&<>
+  <section className="card panel">
+    <div className="panel-head"><div><h3>Low stock alerts</h3><p>Items at or below their reorder level</p></div><span className={'pill '+(low.length?'unpaid':'paid')}>{low.length} item{low.length===1?'':'s'}</span></div>
+    {low.length?<div className="table-wrap"><table className="data-table"><thead><tr><th>Item</th><th>Category</th><th>Available</th><th>Reorder level</th></tr></thead><tbody>{low.map((item)=><tr key={item.id}><td>{item.name}</td><td>{item.type}</td><td>{item.qty} {item.unit}</td><td>{item.reorder} {item.unit}</td></tr>)}</tbody></table></div>:<p className="empty">No low-stock alerts. Set reorder levels on masters to enable alerts.</p>}
+  </section>
+  <section className="card panel">
+    <div className="panel-head"><div><h3>Finished lots · expiry &amp; FEFO</h3><p>Batch traceability and remaining quantities consumed first-expiry-first-out</p></div><span className="pill">{(d.FinishedLots||[]).filter((l)=>l.remaining>0).length} available</span></div>
+    {(d.FinishedLots||[]).length?<div className="table-wrap"><table className="data-table"><thead><tr><th>Lot</th><th>Product</th><th>Batch</th><th>Made</th><th>Expiry</th><th>Remaining kg</th><th>Cost ₹/kg</th></tr></thead><tbody>{[...(d.FinishedLots||[])].sort((a,b)=>{const ax=a.expiry||'9999-12-31',bx=b.expiry||'9999-12-31';return ax.localeCompare(bx)||String(a.date).localeCompare(String(b.date));}).map((lot)=><tr key={lot.id}><td>{lot.name}</td><td>{lot.productName}</td><td>{lot.batchName}</td><td>{lot.date}</td><td>{lot.expiry||'—'}</td><td>{lot.remaining} / {lot.kg}</td><td>{money(lot.cost)}</td></tr>)}</tbody></table></div>:<p className="empty">Complete a batch in Mill to create finished lots.</p>}
+  </section>
+  <section className="card panel">
+    <div className="panel-head"><div><h3>Stock ledger</h3><p>Latest receipts, production, sales, consumption and write-offs</p></div><span className="pill">{(d.StockLedger||[]).length} movements</span></div>
+    {(d.StockLedger||[]).length?<div className="table-wrap"><table className="data-table"><thead><tr><th>Date</th><th>Item</th><th>Movement</th><th>Qty</th><th>Reference</th><th>Note</th></tr></thead><tbody>{(d.StockLedger||[]).slice(0,30).map((entry)=><tr key={entry.id}><td>{entry.date}</td><td>{entry.name}</td><td>{entry.type}</td><td>{entry.qty>0?'+':''}{entry.qty}</td><td>{entry.ref}</td><td>{entry.note||'—'}</td></tr>)}</tbody></table></div>:<p className="empty">Stock movements will appear here.</p>}
+  </section>
+</>}
+{page==='Employees'&&<section className="card panel">
+  <div className="panel-head"><div><h3>Payroll payments</h3><p>Recorded salary payments by month</p></div><span className="pill">{money(sum(d.Payroll||[],(p)=>p.amount))}</span></div>
+  {(d.Payroll||[]).length?<div className="table-wrap"><table className="data-table"><thead><tr><th>Date</th><th>Employee</th><th>Salary month</th><th>Amount</th><th>Note</th></tr></thead><tbody>{(d.Payroll||[]).map((payment)=><tr key={payment.id}><td>{payment.date}</td><td>{payment.employee}</td><td>{payment.month}</td><td>{money(payment.amount)}</td><td>{payment.note||'—'}</td></tr>)}</tbody></table></div>:<p className="empty">No salary payments recorded yet.</p>}
+</section>}
+</>}
 </Workspace>
-{f&&<Drawer f={f} company={d.name||'AARTHA'} close={()=>F(null)} err={err} busy={busy} submit={e=>{e.preventDefault();if(!['View','Calculator','Batch price','Invoice','Directory record','Bank details'].includes(f.action))send('post',{...f,...Object.fromEntries(new FormData(e.target)),...(f.action==='Receive'?{tons:f.receiveTons}:{})})}}>
+{f&&<Drawer f={f} company={d.name||'AARTHA'} close={()=>F(null)} err={err} busy={busy} submit={e=>{e.preventDefault();if(!['View','Calculator','Batch price','Invoice','Directory record','Bank details'].includes(f.action))send('post',{...f,...Object.fromEntries(new FormData(e.target)),...(f.action==='Receive'?{tons:f.receiveTons}:{})},f.action==='Business details'?'Business':page)}}>
 {f.action==='View'?<div className="details">{[f.record].map(r=><React.Fragment key={r.id}>{Object.entries(r)
                             .filter(
                               ([k, v]) =>
@@ -901,6 +1295,9 @@ export default function App() {
                                   "item",
                                   "lines",
                                   "payments",
+                                  "advancePayments",
+                                  "business",
+                                  "lots",
                                   "rights",
                                   "account",
                                   "ifsc",
@@ -948,8 +1345,10 @@ export default function App() {
                               /kg · {money(l.bags)} bags
                             </span>
                           ))}
-                          {page === "Sales" && r.lines?.map((line, index) => <span key={index}>{line.name}<b>{line.count} bags · {line.kg} kg · {money(line.rate)}/kg</b></span>)}
-                          {page === "Purchase" && r.receipts?.map((receipt, index) => <span key={index}>Receipt {index + 1} · {receipt.lot || receipt.date}<b>{receipt.kg} kg · {money(receipt.actual)}/kg · {money(receipt.total)}</b></span>)}
+                          {["Sales", "Quotations"].includes(page) && r.lines?.map((line, index) => <span key={index}>{line.name}<b>{line.count} bags · {line.kg} kg · {money(line.rate)}/kg{line.taxable != null ? ` · Taxable ${money(line.taxable)} · GST ${money(line.tax || 0)}` : ""}</b></span>)}
+                          {page === "Sales" && r.paid != null && <span>Received {money(r.paid)} · GST {money(r.tax || 0)}</span>}
+                          {page === "Sales" && r.lines?.some((line) => line.lots?.length) && r.lines.flatMap((line) => line.lots || []).map((lot, index) => <span key={index}>FEFO lot {lot.name}<b>{lot.kg} kg · Expiry {lot.expiry || "—"} · {lot.batch}</b></span>)}
+                          {page === "Purchase" && r.receipts?.map((receipt, index) => <span key={index}>Receipt {index + 1} · {receipt.lot || receipt.date}{receipt.reversed ? " · REJECTED" : ""}<b>{receipt.kg} kg · {money(receipt.actual)}/kg · {money(receipt.total)}</b>{receipt.rejectReason ? ` · ${receipt.rejectReason}` : ""}</span>)}
                           {page === "Mill" && r.inputs?.map((input, index) => <span key={index}>Input lot {input.name}<b>{input.kg} kg · {money(input.cost)}/kg</b></span>)}
                           {page === "Sales" && (
                             <span>Balance {money(r.total - r.paid)}</span>

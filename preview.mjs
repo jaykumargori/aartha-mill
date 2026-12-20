@@ -40,6 +40,9 @@ await send(
 );
 const s = JSON.parse(row.body),
   d = s.clients[0].data;
+const NOW = Date.parse("2026-12-19T07:00:00Z");
+const sampleTime = (offsetMs = 0) =>
+  new Date(NOW + 19800000 + offsetMs).toISOString();
 const post = (k, x, days = 0) =>
   apply(
     d,
@@ -47,9 +50,7 @@ const post = (k, x, days = 0) =>
     x.action,
     x,
     crypto.randomUUID(),
-    new Date(Date.now() + 19800000 - days * 86400000)
-      .toISOString()
-      .slice(0, 10),
+    sampleTime(-days * 86400000).slice(0, 10),
   );
 post("Masters", { type: "Supplier", name: "Sample Grain Co", amount: 0 });
 const supplier = d.Masters[0].id;
@@ -78,8 +79,7 @@ post(
   14,
 );
 post("Quality", { lot: d.Lots[0].id, result: "PASS", moisture: 11, foreignMatter: 0.2, damaged: 1, actor: "Lab", reviewer: "Quality" });
-const offset = (n) =>
-  new Date(Date.now() + 19800000 - n * 36e5).toISOString().slice(0, 16);
+const offset = (n) => sampleTime(-n * 36e5).slice(0, 16);
 for (let i = 14; i > 0; i--) {
   post(
     "Mill",
@@ -122,10 +122,33 @@ for (let i = 14; i > 0; i--) {
     i - 1,
   );
 }
-post("Expenses", { type: "EMI", name: "Mill loan", amount: 92000 }, 14);
-post("Expenses", { type: "Fixed", name: "Rent", amount: 60000 }, 14);
-post("Employees", { name: "Sample worker", amount: 24000 }, 14);
+// Phase 2 sample records: business profile, GST masters, quotations, payroll, maintenance, payables.
+post("Business", {
+  gstin: "24ABCDE1234F1Z5",
+  state: "Gujarat",
+  address: "Plot 12, GIDC, Kutch",
+  fssai: "10024031000001",
+  invoicePrefix: "KD",
+});
+post("Masters", { id: customer, gstin: "24AAACS1234F1Z5", state: "Gujarat", creditDays: 15, creditLimit: 100000 });
+post("Masters", { id: supplier, paymentDays: 15 });
+post("Masters", { id: "7", gst: 5, hsn: "11010010", shelfLife: 30, reorder: 100 });
+post("Masters", { id: "8", gst: 5, hsn: "23099010", shelfLife: 45, reorder: 50 });
+post("Masters", { id: "0", reorder: 5000 });
+post("Expenses", { type: "EMI", name: "Mill loan", category: "Other", amount: 92000, paidStatus: "Unpaid" }, 14);
+post("Expenses", { type: "Fixed", name: "Rent", category: "Rent", amount: 60000, paidStatus: "Paid" }, 14);
+post("Employees", { name: "Sample worker", job: "Miller", phone: "0000000000", amount: 24000 }, 14);
+post("Employees", { name: "Former worker", job: "Helper", phone: "0000000001", amount: 18000 }, 40);
+post("Employees", { id: d.Employees[0].id, action: "Record exit", exit: sampleTime(-30 * 86400000).slice(0, 10), exitReason: "Seasonal" });
+post("Employees", { action: "Pay salary", employee: d.Employees[1].id, month: sampleTime().slice(0, 7), amount: 24000, note: "December salary" });
+post("Purchase", { id: d.Purchase[0].id, action: "Pay supplier", payAmount: 100000, mode: "NEFT", ref: "NEFT-001" });
 post("Dispatch", { sale: d.Sales[0].id, vehicle: d.Masters[0].id, driver: "Demo driver", phone: "0000000000", reference: "DEMO-CHALLAN", shipTo: "Sample destination" });
+post("Quotations", { customer, lines: [{ item: "7", count: 20, rate: 42, discount: 0 }], validUntil: sampleTime(7 * 86400000).slice(0, 10), notes: "Delivery within 7 days" }, 2);
+post("Quotations", { id: d.Quotations[0].id, action: "Convert to order", advance: 2000, mode: "UPI", ref: "ADV-001" }, 1);
+post("Quotations", { customer, lines: [{ item: "7", count: 15, rate: 42, discount: 0 }], validUntil: sampleTime(10 * 86400000).slice(0, 10), notes: "Bulk enquiry" }, 0);
+post("Maintenance", { asset: "GJ-01-DEMO", type: "Service", dueDate: sampleTime(3 * 86400000).slice(0, 10), cost: 3500, vendor: "Kutch Motors", note: "Routine service" }, 3);
+post("Maintenance", { id: d.Maintenance[0].id, action: "Complete", cost: 3600, completed: sampleTime(-2 * 86400000).slice(0, 10), note: "Oil and filters" });
+post("Maintenance", { asset: "Mill roller", type: "Inspection", dueDate: sampleTime(5 * 86400000).slice(0, 10), cost: 1200, vendor: "Mill Works", note: "Check belt tension" }, 1);
 s.sessions = [];
 process.env.PREVIEW_DATA = JSON.stringify(s);
 await import("./local/server.mjs");
