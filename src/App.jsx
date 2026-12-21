@@ -35,7 +35,19 @@ export default function App() {
     [day, setDay] = useState(today().slice(0, 10)),
     [period, setPeriod] = useState("month"),
     [from, setFrom] = useState(today().slice(0, 8) + "01"),
-    [search, S] = useState("");
+    [search, S] = useState(""),
+    [lic, setLic] = useState(null);
+  async function refreshLicense() {
+    const bridge = typeof window !== "undefined" ? window.millDesktop : null;
+    if (!bridge?.license) return null;
+    try {
+      const status = await bridge.license.status();
+      setLic(status);
+      return status;
+    } catch {
+      return null;
+    }
+  }
   async function send(action, x = {}, k = page) {
     B(true);
     E("");
@@ -74,6 +86,31 @@ export default function App() {
       }
       await send("read");
     })();
+  }, []);
+
+  useEffect(() => {
+    const bridge = typeof window !== "undefined" ? window.millDesktop : null;
+    if (!bridge?.license) return;
+    let active = true;
+    const load = async () => {
+      try {
+        const status = await bridge.license.status();
+        if (active) setLic(status);
+      } catch {}
+    };
+    load();
+    const off = bridge.license.onChanged?.((status) => {
+      if (active && status) setLic(status);
+    });
+    const timer = setInterval(load, 60000);
+    const onFocus = () => load();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+      if (typeof off === "function") off();
+    };
   }, []);
   async function chooseFolder() {
     setFolderBusy(true);
@@ -1135,14 +1172,14 @@ export default function App() {
   );
   return (
     <>
-      <Workspace d={d} pages={pages} page={page} go={(m,s)=>{P(m);S(s)}} day={day} setDay={setDay} period={period} setPeriod={setPeriod} from={from} setFrom={setFrom} limit={today().slice(0,10)} logout={()=>send("logout")} actions={<>
+      <Workspace d={d} pages={pages} page={page} go={(m,s)=>{P(m);S(s)}} day={day} setDay={setDay} period={period} setPeriod={setPeriod} from={from} setFrom={setFrom} limit={today().slice(0,10)} logout={()=>send("logout")} license={lic} actions={<>
 {page === "Clients" && action("Register offline mill")}
             {page === "Mill" && action("Calculator", { kg: 1 })}
             {titles[page] && write && action(titles[page])}
 
           {page==='Dashboard'&&['Purchase','Sales'].filter(m=>admin||d.user.rights[m]==='Write').map(m=><button className={m==='Sales'?'btn primary':'btn'} key={m} onClick={()=>{P(m);S('');open(titles[m])}}>＋ New {m==='Sales'?'Sale':m}</button>)}
 </>}>
-{page==='Settings'?<Settings d={d} send={send}/>:page==='Dashboard'||page==='Plant position'?<Board d={d.summary} day={day} range={range} plant={page!=='Dashboard'}/>:page==='Reports'?<Reports d={d.summary} range={range}/>:<>
+{page==='Settings'?<Settings d={d} send={send} license={lic} refreshLicense={refreshLicense}/>:page==='Dashboard'||page==='Plant position'?<Board d={d.summary} day={day} range={range} plant={page!=='Dashboard'}/>:page==='Reports'?<Reports d={d.summary} range={range}/>:<>
 {page==='Masters'&&<div className="info-strip">Update a bag to receive empty stock. New rates apply to future batches and orders. Deactivate old masters instead of deleting documents-linked records.</div>}
 {page==='Masters'&&<section className="card panel business-panel"><div className="panel-head"><div><h3>Business &amp; tax profile</h3><p>Printed on tax invoices · GSTIN, state, invoice prefix and licence details</p></div>{write&&<button className="btn sm" type="button" onClick={()=>open("Business details", d.Business || {})}>Business details</button>}</div><div className="business-summary"><span><b>GSTIN</b>{d.Business?.gstin || "Not set"}</span><span><b>State</b>{d.Business?.state || "Not set"}</span><span><b>Invoice prefix</b>{d.Business?.invoicePrefix || "INV"}</span><span><b>FSSAI</b>{d.Business?.fssai || "Not set"}</span></div></section>}
 {page==='Clients'&&<div className="info-strip">{data.filter(r=>r.mode==='Local').length} local · {data.filter(r=>r.mode==='Cloud').length} cloud</div>}

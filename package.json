@@ -17,7 +17,8 @@
     "build:desktop": "sh build-local.sh && electron-builder --dir --arm64 && node scripts/dmg.cjs",
     "build:mac": "sh build-local.sh && electron-builder --mac dir --arm64 && node scripts/dmg.cjs",
     "build:windows": "sh build-local.sh && electron-builder --win nsis --x64 --publish never",
-    "test:updates": "node --test tests/updates.test.cjs"
+    "test:updates": "node --test tests/updates.test.cjs",
+    "test:license": "node --test tests/cloud-license.test.cjs"
   },
   "devDependencies": {
     "@electron/asar": "3.4.1",
@@ -28,7 +29,7 @@
   "build": {
     "productName": "AARTHA Mill",
     "appId": "com.aartha.mill",
-    "files": ["platforms/desktop/*", "src/index.html", "src/mill.js", "src/mill.css", "local/server.mjs", "local/desktop.cjs", "src/model.js", "src/service.js", "package.json"],
+    "files": ["platforms/desktop/*", "src/index.html", "src/mill.js", "src/mill.css", "local/server.mjs", "local/desktop.cjs", "local/cloud-license.cjs", "src/model.js", "src/service.js", "package.json"],
     "mac": { "appId": "com.aartha.mill.mac", "icon": "platforms/desktop/Aartha.icns", "category": "public.app-category.business", "identity": null },
     "win": { "icon": "platforms/desktop/Aartha.ico", "signExecutable": false },
     "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true }

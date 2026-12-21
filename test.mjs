@@ -648,9 +648,9 @@ assert.equal(d.Employees.find((employee) => employee.id === exitedWorker.id).act
 assert.equal(d.Employees.find((employee) => employee.id === exitedWorker.id).exit, "2026-11-30");
 assert.equal(employeeActiveInMonth({ exit: "2026-11-30" }, "2026-11"), true);
 assert.equal(employeeActiveInMonth({ exit: "2026-11-30" }, "2026-12"), false);
-const p2Position = position(d, "2026-12-20");
+const p2Position = position(d, todayDay());
 assert.equal(p2Position.salary, 10000);
-const p2Books = profitAndLoss(d, periodRange("month", "2026-12-20"));
+const p2Books = profitAndLoss(d, periodRange("month", todayDay()));
 assert.equal(p2Books.salaries, 10000);
 await post("Employees", { action: "Pay salary", employee: activeWorker.id, month: todayMonth(), amount: 10000, note: "December" });
 assert.equal(d.Payroll.length, 1);
@@ -702,5 +702,8 @@ function sumQty(lots) {
   return Math.round(lots.reduce((total, lot) => total + (lot.remaining || 0), 0) * 1000000) / 1000000;
 }
 function todayMonth() {
-  return new Date(Date.now() + 19800000).toISOString().slice(0, 7);
+  return todayDay().slice(0, 7);
+}
+function todayDay() {
+  return new Date(Date.now() + 19800000).toISOString().slice(0, 10);
 }
