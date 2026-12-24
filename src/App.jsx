@@ -1,5 +1,6 @@
 import {Board,Workspace,Register,Drawer} from './Workspace';import {logo} from './brand';
 import Settings from './Settings';
+import {LicenseReactivate} from './LicenseReactivate';
 import {Reports, VehicleExpenseReport, rangeLabel} from './Reports';
 import React, { useState, useEffect } from "react";
 import { modules, position, price, rate, weight, sum, round, periodRange, lowStock } from "./model";
@@ -203,6 +204,7 @@ export default function App() {
   if (!d.user)
     return (
       <div className="auth-screen"><div className="auth-brand"><img src={logo} alt="AARTHA"/></div>
+        <LicenseReactivate bridge={window.millDesktop?.license} status={lic} onStatus={setLic} appEdition="Mill Edition"/>
         <form className="auth-card"
           onSubmit={(e) => {
             e.preventDefault();
