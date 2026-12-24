@@ -23,6 +23,57 @@ const titles = {
   Users: "Add user",
   Clients: "Onboard mill",
 };
+function LookupSelect({ label, value, choices, onChange, optional = false }) {
+  const [query, setQuery] = useState("");
+  const q = query.trim().toLowerCase();
+  const selected = choices.find(([id]) => String(id) === String(value ?? ""));
+  const matches = choices.filter(([id, name]) => !q || String(name).toLowerCase().includes(q));
+  const shown = q ? matches : choices;
+  const list = selected && !shown.some(([id]) => String(id) === String(selected[0])) ? [selected, ...shown] : shown;
+  function commit(id) {
+    onChange(id);
+    setQuery("");
+  }
+  return (
+    <label>
+      {label}
+      <input
+        type="search"
+        className="lookup"
+        aria-label={`Search ${label.toLowerCase()}`}
+        placeholder={`Search ${label.toLowerCase()}…`}
+        autoComplete="off"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            setQuery("");
+            return;
+          }
+          if (e.key !== "Enter") return;
+          e.preventDefault();
+          if (!matches.length) return;
+          commit(matches[0][0]);
+          const next = e.currentTarget.closest("label")?.nextElementSibling?.querySelector?.("input,select,textarea");
+          next?.focus();
+        }}
+      />
+      <span className="module-note" role="status">
+        {q ? (matches.length ? `${matches.length} match${matches.length === 1 ? "" : "es"} for “${query.trim()}”` : `No matches for “${query.trim()}”`) : ""}
+      </span>
+      <select required={!optional} value={value ?? ""} onChange={(e) => commit(e.target.value)}>
+        <option value="">{optional ? "None" : "Select…"}</option>
+        {list.map(([id, name]) => (
+          <option key={id} value={id}>
+            {name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 export default function App() {
   const [d, D] = useState(null),
     [page, P] = useState(""),
@@ -36,6 +87,8 @@ export default function App() {
     [period, setPeriod] = useState("month"),
     [from, setFrom] = useState(today().slice(0, 8) + "01"),
     [search, S] = useState(""),
+    [dateFrom, setDateFrom] = useState(""),
+    [dateTo, setDateTo] = useState(""),
     [lic, setLic] = useState(null);
   async function refreshLicense() {
     const bridge = typeof window !== "undefined" ? window.millDesktop : null;
@@ -254,20 +307,31 @@ export default function App() {
               : ""),
         ]);
   function select(k, l, choices) {
+    const choose = (v) => {
+      if (k === "item" && page === "Sales")
+        F({ ...f, item: v, rate: price(stock(v)?.cost || 0, margin) });
+      else if (k === "item" && page === "Mill")
+        F({ ...f, item: v, lot: "auto" });
+      else set(k, v);
+    };
+    const searchable = ["customer", "supplier", "item", "material", "vehicle", "employee", "lot"].includes(k) && choices.length > 1;
+    if (searchable)
+      return (
+        <LookupSelect
+          key={k}
+          label={l}
+          value={f[k] || ""}
+          choices={choices.map((v) => (Array.isArray(v) ? v : [v, v]))}
+          onChange={choose}
+        />
+      );
     return (
       <label>
         {l}
         <select
           required
           value={f[k] || ""}
-          onChange={(e) => {
-            const v = e.target.value;
-            if (k === "item" && page === "Sales")
-              F({ ...f, item: v, rate: price(stock(v)?.cost || 0, margin) });
-            else if (k === "item" && page === "Mill")
-              F({ ...f, item: v, lot: "auto" });
-            else set(k, v);
-          }}
+          onChange={(e) => choose(e.target.value)}
         >
           <option value="">Select…</option>
           {choices.map((v) => {
@@ -901,7 +965,7 @@ export default function App() {
                   {["Product", "Bags", "Selling ₹/kg", "Discount ₹"].map((label) => {
                     const key = { Product: "item", Bags: "count", "Selling ₹/kg": "rate", "Discount ₹": "discount" }[label];
                     const update = (value) => set("lines", f.lines.map((row, rowIndex) => rowIndex === index ? { ...row, [key]: value } : row));
-                    return <label key={key}>{label}{key === "item" ? <select required value={line.item || ""} onChange={(event) => update(event.target.value)}><option value="">Select…</option>{opts("Product").filter(([id]) => stock(id)?.qty > 0).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select> : <input type="number" required min="0" step="any" value={line[key] ?? ""} onChange={(event) => update(event.target.value)} />}</label>;
+                    return <label key={key}>{label}{key === "item" ? <LookupSelect label="Product" value={line.item || ""} choices={opts("Product").filter(([id]) => stock(id)?.qty > 0)} onChange={(value) => update(value)} /> : <input type="number" required min="0" step="any" value={line[key] ?? ""} onChange={(event) => update(event.target.value)} />}</label>;
                   })}
                   {f.lines.length > 1 && <button type="button" onClick={() => set("lines", f.lines.filter((_, rowIndex) => rowIndex !== index))}>Remove line</button>}
                 </div>
@@ -944,7 +1008,7 @@ export default function App() {
                   {["Product", "Bags", "Selling ₹/kg", "Discount ₹"].map((label) => {
                     const key = { Product: "item", Bags: "count", "Selling ₹/kg": "rate", "Discount ₹": "discount" }[label];
                     const update = (value) => set("lines", f.lines.map((row, rowIndex) => rowIndex === index ? { ...row, [key]: value } : row));
-                    return <label key={key}>{label}{key === "item" ? <select required value={line.item || ""} onChange={(event) => update(event.target.value)}><option value="">Select…</option>{opts("Product").map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select> : <input type="number" required min="0" step="any" value={line[key] ?? ""} onChange={(event) => update(event.target.value)} />}</label>;
+                    return <label key={key}>{label}{key === "item" ? <LookupSelect label="Product" value={line.item || ""} choices={opts("Product")} onChange={(value) => update(value)} /> : <input type="number" required min="0" step="any" value={line[key] ?? ""} onChange={(event) => update(event.target.value)} />}</label>;
                   })}
                   {f.lines.length > 1 && <button type="button" onClick={() => set("lines", f.lines.filter((_, rowIndex) => rowIndex !== index))}>Remove line</button>}
                 </div>
@@ -1134,9 +1198,17 @@ export default function App() {
     fssai: "FSSAI",
     invoicePrefix: "Invoice prefix",
   };
-  const scoped = (page === "Expenses" || page === "Vehicles")
+  const dateFilterPages = ["Sales", "Purchase", "Quotations", "Dispatch", "Maintenance", "Expenses", "Vehicles"],
+    dateFilterEnabled = dateFilterPages.includes(page),
+    periodScoped = (page === "Expenses" || page === "Vehicles")
       ? data.filter((r) => !r.date || (r.date >= range.from && r.date <= range.to))
       : data,
+    scoped = dateFilterEnabled && (dateFrom || dateTo)
+      ? periodScoped.filter((r) => {
+          const d = String(r.date || "").slice(0, 10);
+          return (!dateFrom || d >= dateFrom) && (!dateTo || d <= dateTo);
+        })
+      : periodScoped,
     low = lowStock(d);
   const rows = scoped.filter((r) =>
     JSON.stringify({
@@ -1216,7 +1288,7 @@ export default function App() {
                     </section>
                     <VehicleExpenseReport rows={data} range={range}/>
                   </>}
-<Register key={page} page={page} data={scoped} rows={rows} search={search} S={S} details={record=>open('View',{record})} tools={r=><>{page === "Mill" &&
+<Register key={page} page={page} data={scoped} rows={rows} search={search} S={S} dateFilterEnabled={dateFilterEnabled} dateFrom={dateFrom} setDateFrom={setDateFrom} dateTo={dateTo} setDateTo={setDateTo} details={record=>open('View',{record})} tools={r=><>{page === "Mill" &&
                           r.end &&
                           action("Batch price", {
                             kg: r.lines[0].kg,
@@ -1271,11 +1343,14 @@ export default function App() {
                             {page === "Dispatch" && r.status !== "Delivered" && action("Deliver", r)}
                             {page === "Mill" && !r.end && action("Complete", r)}
                             {page === "Maintenance" &&
+                              action("Update", r)}
+                            {page === "Maintenance" &&
                               r.status !== "Completed" &&
                               action("Complete", r)}
                             {page === "Sales" &&
                               r.total > r.paid &&
                               action("Collect", { ...r, balancePaid: r.paid })}
+                            {page === "Employees" && action("Update", r)}
                             {page === "Employees" &&
                               r.active !== false &&
                               action("Pay salary", {

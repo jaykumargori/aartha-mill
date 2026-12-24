@@ -1028,6 +1028,24 @@ export function apply(d, k, a, x, id, date) {
     }
     return;
   } else if (k === "Maintenance") {
+    if (a === "Update") {
+      check(old, "Maintenance job not found. Refresh and try again.");
+      const asset = String(x.asset || "").trim();
+      check(asset, "Enter the vehicle, machine or asset.");
+      check(["Service", "Breakdown", "Repair", "Inspection"].includes(x.type), "Choose a maintenance type.");
+      const cost = n(x.cost || 0, 0, "Enter cost of zero or more."),
+        dueDate = String(x.dueDate || "").trim();
+      if (dueDate) check(/^\d{4}-\d{2}-\d{2}$/.test(dueDate), "Enter a valid due date.");
+      Object.assign(old, {
+        asset,
+        type: x.type,
+        dueDate,
+        cost,
+        vendor: String(x.vendor || "").trim(),
+        note: String(x.note || "").trim(),
+      });
+      return;
+    }
     if (a === "Complete") {
       check(old, "Maintenance job not found. Refresh and try again.");
       check(old.status !== "Completed", "This maintenance job is already completed.");
@@ -1053,6 +1071,21 @@ export function apply(d, k, a, x, id, date) {
       status: "Open",
     });
   } else if (k === "Employees") {
+    if (a === "Update") {
+      check(old, "Employee not found. Refresh and try again.");
+      const name = String(x.name || "").trim();
+      check(name, "Enter the worker's name.");
+      Object.assign(old, {
+        name,
+        phone: String(x.phone || "").trim(),
+        bank: String(x.bank || "").trim(),
+        account: String(x.account || "").trim(),
+        ifsc: String(x.ifsc || "").trim(),
+        job: String(x.job || "").trim(),
+        amount: n(x.amount, 0, "Enter monthly salary of zero or more."),
+      });
+      return;
+    }
     if (a === "Record exit") {
       check(old, "Employee not found. Refresh and try again.");
       const exit = String(x.exit || "").trim();

@@ -658,6 +658,9 @@ await post("Employees", { action: "Pay salary", employee: activeWorker.id, month
 await post("Employees", { action: "Reactivate", id: exitedWorker.id });
 assert.equal(d.Employees.find((employee) => employee.id === exitedWorker.id).active, true);
 assert.equal(d.Employees.find((employee) => employee.id === exitedWorker.id).exit, "");
+await post("Employees", { action: "Update", id: activeWorker.id, name: "Active Worker", job: "Head Miller", phone: "123", amount: 12000, bank: "SBI", account: "1234", ifsc: "SBIN0001" });
+assert.equal(d.Employees.find((employee) => employee.id === activeWorker.id).job, "Head Miller");
+assert.equal(d.Employees.find((employee) => employee.id === activeWorker.id).amount, 12000);
 
 // Maintenance register.
 await post("Maintenance", { asset: "Truck 1", type: "Service", dueDate: "2026-12-25", cost: 3000, vendor: "Local garage", note: "Oil change" });
@@ -668,6 +671,10 @@ assert.equal(d.Maintenance[0].status, "Completed");
 assert.equal(d.Maintenance[0].cost, 3200);
 await post("Maintenance", { action: "Complete", id: job.id }, true).catch(() => {});
 await post("Maintenance", { asset: "Truck 1", type: "Unknown" }, true);
+await post("Maintenance", { action: "Update", id: job.id, asset: "Truck 1", type: "Repair", dueDate: "2026-12-28", cost: 3500, vendor: "Local garage", note: "Updated" });
+assert.equal(d.Maintenance[0].type, "Repair");
+assert.equal(d.Maintenance[0].cost, 3500);
+assert.equal(d.Maintenance[0].status, "Completed");
 
 // New module permissions and read shapes.
 await post("Users", { ...user("quote-writer"), rights: { Quotations: "Write" } });
