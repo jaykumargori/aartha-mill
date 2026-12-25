@@ -1,5 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react'
 import {mark} from './brand'
+import './theme/aartha-ui.js'
 import {salesPlanner,profitAndLoss,sum,round,reportPeriods} from './model'
 import {TopExpenses,TopSellingParties,rangeLabel} from './Reports'
 const cash=n=>'₹'+Number(n||0).toLocaleString('en-IN',{maximumFractionDigits:2})
@@ -22,6 +23,8 @@ const info={
  Users:['♙','Access control','Manage staff accounts and module access for this mill.'],
  Settings:['⚙','System settings','Local storage, backup, recovery, software updates and release history.'],
  Clients:['◎','Platform administration','Onboard mills and maintain the directory of local and cloud clients.']}
+const UI=globalThis.AARTHA_UI
+const Icon=({name})=><span dangerouslySetInnerHTML={{__html:UI.icon(name)}}/>
 const groups=[['Overview','Dashboard'],['Transactions','Sales','Quotations','Purchase'],['Delivery','Dispatch'],['Products & operations','Quality','Stock','Mill','Maintenance','Masters'],['Finance','Expenses','Vehicles'],['People','Employees'],['Insights & control','Plant position','Reports','Users','Clients','Settings']]
 function PeriodControl({period,setPeriod,day,setDay,from,setFrom,limit}){
  return <div className="financial-period-control" role="group" aria-label="Period filter">
@@ -43,17 +46,16 @@ export function Workspace({d,page,pages,go,day,setDay,period,setPeriod,from,setF
  return <div className="app-shell">{menu&&<button aria-label="Dismiss navigation" className="veil" onClick={()=>toggle(false)}/>}
  <aside className={'sidebar '+(menu?'open':'')}><div className="brand"><img src={mark} alt=""/><div><b>AARTHA</b><small>MILL EDITION</small></div></div>
  <div className="company-switch"><span className="company-dot"/><div><strong>{d.name||'AARTHA'}</strong><small>{d.mode||'Owner'} workspace</small></div></div>
- <nav id="nav">{groups.map(([label,...all])=>{let links=all.filter(m=>pages.includes(m));return links.length?<React.Fragment key={label}><div className="nav-label">{label.toUpperCase()}</div>{links.map(m=><button className={'nav-item '+(m===page?'active':'')} key={m} onClick={()=>navigate(m)}><span>{info[m][0]}</span>{m}</button>)}</React.Fragment>:null})}</nav>
+ <nav id="nav">{groups.map(([label,...all])=>{let links=all.filter(m=>pages.includes(m));return links.length?<React.Fragment key={label}><div className="nav-label">{label.toUpperCase()}</div>{links.map(m=><button className={'nav-item '+(m===page?'active':'')} key={m} onClick={()=>navigate(m)}><Icon name={m}/>{m}</button>)}</React.Fragment>:null})}</nav>
  <div className="sidebar-bottom"><div className="user-avatar">{initials}</div><div className="user-meta"><b>{d.user.login}</b><small>{d.user.role}</small></div><button className="icon-button" onClick={logout} aria-label="Sign out">↪</button></div></aside>
- <main className="main-area"><header className="topbar"><button className="mobile-menu" aria-label="Open navigation" onClick={()=>toggle(true)}>☰</button><div className="breadcrumb"><span>Workspace</span><b>/</b><strong>{page}</strong></div>
+ <main className="main-area"><header className="topbar"><button className="mobile-menu" aria-label="Open navigation" onClick={()=>toggle(true)}>☰</button><div dangerouslySetInnerHTML={{__html:UI.collapseButton()}}/><div className="breadcrumb"><span>Workspace</span><b>/</b><strong>{page}</strong></div>
  <div className="topbar-right">{['Dashboard','Plant position','Vehicles','Reports','Expenses'].includes(page)&&<PeriodControl period={period} setPeriod={setPeriod} day={day} setDay={setDay} from={from} setFrom={setFrom} limit={limit}/>}
  <div className="global-search-wrap"><span className="global-search-icon">⌕</span><input ref={search} className="global-search-input" aria-label="Search all mill records" placeholder="Search anything…" value={query} onChange={e=>Q(e.target.value)} onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();Q('');return}if(e.key==='Enter'){e.preventDefault();if(matches.length){const [m,x]=matches[0];navigate(m,typeof x==='string'?'':x.filter)}else if(query.trim())Q('')}}}/><kbd className="global-search-shortcut">⌘ K</kbd>{query&&<div className="results" role="status"><small className="module-note">Results for “{query.trim()}”</small>{matches.length?matches.map(([m,x],i)=>{const name=typeof x==='string'?x:x.name;return <button key={i} onClick={()=>navigate(m,typeof x==='string'?'':x.filter)}><b>{name}</b><small>{typeof x==='string'?m:x.detail}</small></button>}):<p className="empty">No matches for “{query.trim()}”</p>}</div>}</div>
  <span className="local-indicator"><i/>{d.mode==='Local'?'Live · this computer':d.mode||'Directory'}</span><div className="top-avatar">{initials}</div><button className="btn sm logout-top" onClick={logout}>↪ Logout</button></div></header>
  <div className="content"><div className="page-head"><div><div className="eyebrow">{title}</div><h1>{page==='Dashboard'?'Good '+(new Date().getHours()<12?'morning':new Date().getHours()<17?'afternoon':'evening'):page}</h1><p>{desc}</p></div><div className="tools">{actions}</div></div>{license?.locked&&<div className="license-lock-banner" role="alert"><b>{license.label||'License locked'}</b><span>{license.reason}</span><span>Changes are locked. Viewing, backup and export remain available. Open Settings → License &amp; activation to sync or activate.</span></div>}{children}</div>
  <footer className="app-footer"><span>AARTHA · CLARITY · CONTROL · GROWTH</span><span>Mill Edition · {d.mode||'Client directory'}</span></footer></main></div>
 }
-function Tiles({items}){return <div className={'stat-grid'+(items.length===5?' five':'')}>{items.map(([label,value,foot,pct,negative],i)=><div key={label} className="card stat-card" style={{'--tone':['#2476cb','#129987','#e98930','#695dcc'][i%4]}}><div className="stat-top"><span className="stat-label">{label}</span><span className="mini" style={{'--p':Math.max(0,Math.min(100,pct||0))+'%'}}><i>{Math.round(pct||0)}%</i></span></div><div className={'stat-value'+(negative?' negative':'')}>{value}</div><div className="stat-foot">{foot}</div></div>)}</div>}
-const chartColors=['#2874c8','#09a6b5','#f28a2e','#7562ce','#23a77d']
+const chartColors=['#2874c8','#178b79','#e0a23a','#7562ce','#449bff']
 function Hint({label,value,detail}){return <span className="chart-hint" tabIndex="0" data-tooltip={`${label}: ${value}${detail?` · ${detail}`:''}`} aria-label={`${label}: ${value}${detail?`, ${detail}`:''}`}><span className="hint-bubble" role="tooltip">{label}<b>{value}</b>{detail&&<small>{detail}</small>}</span></span>}
 function RevenueBars({sales,day}){
  const trend=Array.from({length:6},(_,i)=>{const dt=new Date(Date.parse(day+'T00:00:00Z')-(5-i)*86400000),key=dt.toISOString().slice(0,10);return {date:key,value:sales.filter(s=>s.date===key).reduce((n,s)=>n+(s.total||0),0)}}),peak=Math.max(1,...trend.map(t=>t.value))
@@ -75,7 +77,7 @@ function TargetBars({revenue,budget}){
 function CommitmentDonut({mix,total}){
  const [active,setActive]=useState(null);let start=0
  const segments=mix.filter(item=>item[1]>0).map(([label,value,color])=>{const angle=total?value/total*360:0,segment={label,value,color,start,end:start+angle};start+=angle;return segment}),current=active===null?{label:'Period commitments',value:total,detail:'All expense categories'}:{...segments[active],detail:`${total?Math.round(segments[active].value/total*100):0}% of commitments`}
- return <div className="donut-layout"><div className="donut-interactive" role="img" aria-label="Commitments by expense category"><svg viewBox="0 0 160 160">{segments.map((segment,index)=>{const a=segment.start*Math.PI/180-Math.PI/2,b=segment.end*Math.PI/180-Math.PI/2,large=segment.end-segment.start>180?1:0,p1=[80+62*Math.cos(a),80+62*Math.sin(a)],p2=[80+62*Math.cos(b),80+62*Math.sin(b)],q1=[80+34*Math.cos(b),80+34*Math.sin(b)],q2=[80+34*Math.cos(a),80+34*Math.sin(a)];return <path key={segment.label} d={`M${p1}A62 62 0 ${large} 1 ${p2}L${q1}A34 34 0 ${large} 0 ${q2}Z`} fill={`url(#donut-${index})`} tabIndex="0" role="button" aria-label={`${segment.label}: ${cash(segment.value)}`} onMouseEnter={()=>setActive(index)} onMouseLeave={()=>setActive(null)} onFocus={()=>setActive(index)} onBlur={()=>setActive(null)} onClick={()=>setActive(active===index?null:index)}><title>{segment.label} · {cash(segment.value)}</title><defs><linearGradient id={`donut-${index}`} x2="1" y2="1"><stop stopColor={segment.color} stopOpacity=".72"/><stop offset="1" stopColor={segment.color}/></linearGradient></defs></path>})}<text x="80" y="76" textAnchor="middle" className="donut-value">{cash(current.value)}</text><text x="80" y="93" textAnchor="middle" className="donut-caption">{current.label}</text></svg></div><div className="donut-legend">{mix.map(([label,value,color],i)=><button key={label} onMouseEnter={()=>setActive(i)} onMouseLeave={()=>setActive(null)} onFocus={()=>setActive(i)} onBlur={()=>setActive(null)} onClick={()=>setActive(active===i?null:i)}><i style={{background:color}}/><span>{label}</span><b>{cash(value)}</b><Hint label={label} value={cash(value)} detail={`${total?Math.round(value/total*100):0}% of commitments`}/></button>)}</div></div>
+ return <div className="donut-layout"><div className="donut-interactive" role="img" aria-label="Commitments by expense category"><svg viewBox="0 0 160 160">{segments.map((segment,index)=>{const a=segment.start*Math.PI/180-Math.PI/2,b=segment.end*Math.PI/180-Math.PI/2,large=segment.end-segment.start>180?1:0,p1=[80+62*Math.cos(a),80+62*Math.sin(a)],p2=[80+62*Math.cos(b),80+62*Math.sin(b)],q1=[80+47*Math.cos(b),80+47*Math.sin(b)],q2=[80+47*Math.cos(a),80+47*Math.sin(a)];return <path key={segment.label} d={`M${p1}A62 62 0 ${large} 1 ${p2}L${q1}A47 47 0 ${large} 0 ${q2}Z`} fill={segment.color} tabIndex="0" role="button" aria-label={`${segment.label}: ${cash(segment.value)}`} onMouseEnter={()=>setActive(index)} onMouseLeave={()=>setActive(null)} onFocus={()=>setActive(index)} onBlur={()=>setActive(null)} onClick={()=>setActive(active===index?null:index)}><title>{segment.label} · {cash(segment.value)}</title></path>})}<text x="80" y="76" textAnchor="middle" className="donut-value">{cash(current.value)}</text><text x="80" y="93" textAnchor="middle" className="donut-caption">{current.label}</text></svg></div><div className="donut-legend">{mix.map(([label,value,color],i)=><button key={label} onMouseEnter={()=>setActive(i)} onMouseLeave={()=>setActive(null)} onFocus={()=>setActive(i)} onBlur={()=>setActive(null)} onClick={()=>setActive(active===i?null:i)}><i style={{background:color}}/><span>{label}</span><b>{cash(value)}</b><Hint label={label} value={cash(value)} detail={`${total?Math.round(value/total*100):0}% of commitments`}/></button>)}</div></div>
 }
 function SalesPlanner({planner,day}){
  const coverage=planner.budget?Math.min(100,planner.revenue/planner.budget*100):0,
@@ -95,33 +97,39 @@ function SalesPlanner({planner,day}){
   <p className="module-note">Uses invoiced sales through {day}. Full monthly salaries and recurring Fixed / EMI commitments are included; credit sales count as billed.</p>
  </section>
 }
-export function Board({d={},day,range,plant}){
+export function Board({d={},day,range,plant,pages,go}){
  const period=range||{preset:'month',from:day.slice(0,8)+'01',to:day,label:'This month'},
   q=profitAndLoss(d,period),
   runs=(d.Mill||[]).filter(b=>b.closed&&b.closed>=period.from&&b.closed<=period.to),
   kg=sum(runs,b=>b.kgOut||0),input=sum(runs,b=>b.kg||0),batchCost=sum(runs,b=>b.total||0),
   planner=salesPlanner(d,day),due=q.outstanding,pct=(a,b)=>b?100*a/b:0,
   coverage=pct(q.revenue,q.budget),grossMargin=pct(q.grossProfit,q.revenue),numDay=+day.slice(-2),
-  trend=Array.from({length:14},(_,i)=>{let dt=new Date(Date.parse(period.to+'T00:00:00Z')-(13-i)*86400000).toISOString().slice(0,10);return [dt,sum((d.Sales||[]).filter(s=>s.date===dt),s=>s.total||0)]}),peak=Math.max(1,...trend.map(t=>t[1])),pt=i=>[20+i*40,144-trend[i][1]*118/peak],line=trend.map((_,i)=>pt(i).join(',')).join(' '),
-  mix=[['Salaries',q.salaries,'#2079cf'],['Expenses & EMI',q.expenses,'#ff922c'],['Transport & maintenance',q.vehicles,'#05aebe']],
+  trend=Array.from({length:14},(_,i)=>{let dt=new Date(Date.parse(period.to+'T00:00:00Z')-(13-i)*86400000).toISOString().slice(0,10);return [dt,sum((d.Sales||[]).filter(s=>s.date===dt),s=>s.total||0)]}),
+  mix=[['Salaries',q.salaries,'#2874C8'],['Expenses & EMI',q.expenses,'#178B79'],['Transport & maintenance',q.vehicles,'#E0A23A']],
   operating=round(q.salaries+q.expenses+q.vehicles),
-  tiles=[
-   [period.preset==='month'?'Sales this month':'Sales · '+period.label,cash(q.revenue),period.preset==='month'?'Of monthly commitments':'Of period commitments',coverage],
-   ['Gross profit',cash(q.grossProfit),'Margin on invoiced sales',Math.max(0,grossMargin)],
-   ['Net profit',cash(q.netProfit),q.netProfit>=0?'Net margin '+Math.round(q.netMargin)+'%':'Net loss · '+Math.abs(Math.round(q.netMargin))+'% of sales',Math.max(0,Math.min(100,q.netMargin)),q.netProfit<0],
-   ['Packed output',kg.toLocaleString('en-IN')+' kg','Recovery · '+runs.length+' batches',pct(kg,input)],
-   ['Daily target',planner.days?cash(planner.target):'Month closed',planner.days+' days left · month elapsed',pct(numDay,numDay+planner.days)]
-  ]
+  share=n=>Math.max(0,Math.round(n||0))+'%',
+  recent=[...(d.Sales||[])].sort((a,b)=>String(b.date).localeCompare(String(a.date))||(b.number||0)-(a.number||0)).slice(0,6),
+  overview={
+   kpis:[
+    {label:period.preset==='month'?'Sales this month':'Sales · '+period.label,value:cash(q.revenue),note:share(coverage)+(period.preset==='month'?' of monthly commitments':' of period commitments'),tone:'teal'},
+    {label:'Gross profit',value:cash(q.grossProfit),note:share(grossMargin)+' margin on invoiced sales',tone:'blue'},
+    {label:'Net profit',value:cash(q.netProfit),note:q.netProfit>=0?'Net margin '+Math.round(q.netMargin)+'%':'Net loss · '+Math.abs(Math.round(q.netMargin))+'% of sales',tone:q.netProfit<0?'red':'teal',negative:q.netProfit<0},
+    {label:'Packed output',value:kg.toLocaleString('en-IN')+' kg',note:share(pct(kg,input))+' recovery · '+runs.length+' batches'},
+    {label:'Daily target',value:planner.days?cash(planner.target):'Month closed',note:planner.days+' days left · '+share(pct(numDay,numDay+planner.days))+' of month elapsed',tone:'amber'}
+   ],
+   table:{title:'Recent sales',columns:['Invoice','Date','Customer','Total','Balance','Status'],mono:[0,3,4],
+    rows:recent.map(r=>{const left=round((r.total||0)-(r.paid||0));return ['#'+r.number,r.date,r.customer,cash(r.total),cash(left),left<=0?{text:'Paid',tone:'teal'}:r.paid?{text:'Part paid',tone:'amber'}:{text:'Unpaid',tone:'red'}]}),
+    empty:'No sales invoices yet.',action:pages?.includes('Sales')&&{label:'View all',go:'Sales'}},
+   chart:{title:'Daily sales (last 14 days)',labels:trend.map(([date])=>date.slice(-2)),series:[{name:'Invoiced sales',values:trend.map(t=>t[1])}],format:cash},
+   note:['Current pace: '+cash(planner.pace)+' a day','Projected this month: '+cash(planner.projected)]
+  }
  return <>{plant&&<div className="info-strip period-scope-note">Showing {rangeLabel(period)} ({period.from} to {period.to}). Sales planner tracks the current month through {day}; P&amp;L and all cards use the selected period.</div>}
- <Tiles items={tiles}/>
+ <div onClick={e=>{const link=e.target.closest('[data-ax-go]');if(link)go?.(link.dataset.axGo)}} dangerouslySetInnerHTML={{__html:UI.dashboard(overview)}}/>
  {plant&&<SalesPlanner planner={planner} day={day}/>}
- <div className="charts"><section className="card panel"><div className="panel-head"><div><h3>Daily sales</h3><p>Last 14 days · invoiced value</p></div><b className="pill">Peak {cash(peak===1&&!trend.some(t=>t[1])?0:peak)}</b></div>
- <div className="line-chart"><svg className="trend" viewBox="0 0 560 176" role="img" aria-label="Sales by day"><defs><linearGradient id="amber" x2="0" y2="1"><stop stopColor="#ff962c" stopOpacity=".38"/><stop offset="1" stopColor="#ff962c" stopOpacity=".02"/></linearGradient><linearGradient id="sales-stroke" x2="1" y2="0"><stop stopColor="#f5b353"/><stop offset="1" stopColor="#e87520"/></linearGradient></defs>{[26,65,104,144].map(y=><path key={y} d={'M10 '+y+'h540'} stroke="#e8edf4"/>)}<polygon points={'20,144 '+line+' 540,144'} fill="url(#amber)"/><polyline points={line} fill="none" stroke="url(#sales-stroke)" strokeWidth="2.6"/>{trend.map(([date,n],i)=><g key={date} className="trend-point"><circle cx={pt(i)[0]} cy={pt(i)[1]} r="5" fill="#f78c30" stroke="white" strokeWidth="2" tabIndex="0"><title>{date} · {cash(n)}</title></circle><text x={pt(i)[0]} y="165" textAnchor="middle" fill="#76869d" fontSize="11">{date.slice(-2)}</text><foreignObject x={pt(i)[0]-12} y={pt(i)[1]-12} width="24" height="24"><Hint label={date} value={cash(n)} detail="Invoiced sales"/></foreignObject></g>)}</svg></div>
- <div className="strip">Current pace <b>{cash(planner.pace)}/day</b> Projected this month <b>{cash(planner.projected)}</b></div></section>
- <section className="card panel"><div className="panel-head"><div><h3>{period.preset==='month'?'Monthly commitments':'Period commitments'}</h3><p>Expense mix · {cash(Math.max(0,round(q.budget-q.revenue)))} still to cover</p></div></div>
- <CommitmentDonut mix={mix} total={q.budget}/></section></div>
- <div className="charts"><section className="card panel"><div className="panel-head"><h3>Mill performance</h3><span className="pill">{cash(batchCost)} batch cost</span></div>{[['Raw input',input,'#3679c3'],['Packed',kg,'#06adbc'],['Waste',round(input-kg),'#f69435']].map(([l,n,c])=><div key={l} className="metric">{l}<div><i style={{width:pct(n,input)+'%',background:`linear-gradient(90deg,${c}99,${c})`}}/></div><b>{n} kg</b><Hint label={l} value={`${n} kg`} detail={`${input?Math.round(n/input*100):0}% of raw input`}/></div>)}</section>
- <section className="card panel"><div className="panel-head"><h3>Financial snapshot</h3></div>{[['Cost of goods sold',q.cogs,'Invoiced product costs'],['Operating expenses',operating,'Salaries, expenses and vehicles'],['Outstanding now',due,'Unpaid invoice balances'],['Remaining target',planner.gap,'Current month commitments left']].map(([l,v,note])=><div className="legend" key={l}>{l}<b>{cash(v)}</b><Hint label={l} value={cash(v)} detail={note}/></div>)}</section></div>
+ <div className="charts"><section className="card panel"><div className="panel-head"><div><h3>{period.preset==='month'?'Monthly commitments':'Period commitments'}</h3><p>Expense mix · {cash(Math.max(0,round(q.budget-q.revenue)))} still to cover</p></div></div>
+ <CommitmentDonut mix={mix} total={q.budget}/></section>
+ <div className="stack"><section className="card panel"><div className="panel-head"><h3>Mill performance</h3><span className="pill">{cash(batchCost)} batch cost</span></div>{[['Raw input',input,'#2874C8'],['Packed',kg,'#178B79'],['Waste',round(input-kg),'#E0A23A']].map(([l,n,c])=><div key={l} className="metric">{l}<div><i style={{width:pct(n,input)+'%',background:`linear-gradient(90deg,${c}99,${c})`}}/></div><b>{n} kg</b><Hint label={l} value={`${n} kg`} detail={`${input?Math.round(n/input*100):0}% of raw input`}/></div>)}</section>
+ <section className="card panel"><div className="panel-head"><h3>Financial snapshot</h3></div>{[['Cost of goods sold',q.cogs,'Invoiced product costs'],['Operating expenses',operating,'Salaries, expenses and vehicles'],['Outstanding now',due,'Unpaid invoice balances'],['Remaining target',planner.gap,'Current month commitments left']].map(([l,v,note])=><div className="legend" key={l}>{l}<b>{cash(v)}</b><Hint label={l} value={cash(v)} detail={note}/></div>)}</section></div></div>
  <div className="insight-grid"><TopExpenses items={q.topExpenses} total={operating} range={period}/><TopSellingParties items={q.topParties} total={q.revenue} range={period}/></div>
  <div className="dashboard-grid"><section className="card panel"><div className="panel-head"><div><h3>Revenue trajectory</h3><p>Last 6 days · hover or focus bars for values</p></div><span className="pill">Live invoices</span></div><RevenueBars sales={d.Sales||[]} day={period.to}/></section>
  <section className="card panel"><div className="panel-head"><div><h3>Product sales mix</h3><p>Invoiced value by packed product</p></div></div><ProductMix sales={q.sales}/></section>

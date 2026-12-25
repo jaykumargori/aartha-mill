@@ -271,7 +271,8 @@ export async function handle(req, store, setup) {
         );
       if (can("Plant position") || can("Dashboard") || can("Reports"))
         result.summary = {
-          Sales: c.data.Sales.map(({ date, total, taxable, cost, paid, customer, lines, name, kg }) => ({
+          Sales: c.data.Sales.map(({ number, date, total, taxable, cost, paid, customer, lines, name, kg }) => ({
+            number,
             date,
             total,
             taxable,

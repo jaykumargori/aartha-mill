@@ -5,6 +5,8 @@ import {
   Scripts,
 } from "@tanstack/react-router";
 import "../style.css";
+import "../theme/aartha-fonts.css";
+import "../theme/aartha-theme.css";
 export const Route = createRootRoute({
   head: () => ({
     meta: [
