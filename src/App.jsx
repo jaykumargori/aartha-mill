@@ -967,7 +967,8 @@ export default function App() {
                   {["Product", "Bags", "Selling ₹/kg", "Discount ₹"].map((label) => {
                     const key = { Product: "item", Bags: "count", "Selling ₹/kg": "rate", "Discount ₹": "discount" }[label];
                     const update = (value) => set("lines", f.lines.map((row, rowIndex) => rowIndex === index ? { ...row, [key]: value } : row));
-                    return <label key={key}>{label}{key === "item" ? <LookupSelect label="Product" value={line.item || ""} choices={opts("Product").filter(([id]) => stock(id)?.qty > 0)} onChange={(value) => update(value)} /> : <input type="number" required min="0" step="any" value={line[key] ?? ""} onChange={(event) => update(event.target.value)} />}</label>;
+                    if (key === "item") return <LookupSelect key={key} label="Product" value={line.item || ""} choices={opts("Product").filter(([id]) => stock(id)?.qty > 0)} onChange={(value) => update(value)} />;
+                    return <label key={key}>{label}<input type="number" required min="0" step="any" value={line[key] ?? ""} onChange={(event) => update(event.target.value)} /></label>;
                   })}
                   {f.lines.length > 1 && <button type="button" onClick={() => set("lines", f.lines.filter((_, rowIndex) => rowIndex !== index))}>Remove line</button>}
                 </div>
@@ -1010,7 +1011,8 @@ export default function App() {
                   {["Product", "Bags", "Selling ₹/kg", "Discount ₹"].map((label) => {
                     const key = { Product: "item", Bags: "count", "Selling ₹/kg": "rate", "Discount ₹": "discount" }[label];
                     const update = (value) => set("lines", f.lines.map((row, rowIndex) => rowIndex === index ? { ...row, [key]: value } : row));
-                    return <label key={key}>{label}{key === "item" ? <LookupSelect label="Product" value={line.item || ""} choices={opts("Product")} onChange={(value) => update(value)} /> : <input type="number" required min="0" step="any" value={line[key] ?? ""} onChange={(event) => update(event.target.value)} />}</label>;
+                    if (key === "item") return <LookupSelect key={key} label="Product" value={line.item || ""} choices={opts("Product")} onChange={(value) => update(value)} />;
+                    return <label key={key}>{label}<input type="number" required min="0" step="any" value={line[key] ?? ""} onChange={(event) => update(event.target.value)} /></label>;
                   })}
                   {f.lines.length > 1 && <button type="button" onClick={() => set("lines", f.lines.filter((_, rowIndex) => rowIndex !== index))}>Remove line</button>}
                 </div>
@@ -1418,6 +1420,7 @@ export default function App() {
                                   "receipts",
                                   "inputs",
                                 ].includes(k) &&
+                                !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v) &&
                                 v !== "" &&
                                 (v === null || typeof v !== "object"),
                             )
